@@ -100,8 +100,8 @@ namespace demo
     // Setup
     // ------------------------------------------------------------------
 
-    DemolitionShow::DemolitionShow(Overlay& overlay, const DesktopSnapshot& snapshot)
-        : m_overlay(overlay)
+    DemolitionShow::DemolitionShow(Overlay& overlay, const DesktopSnapshot& snapshot, const ShowOptions& options)
+        : m_overlay(overlay), m_options(options)
     {
         ID2D1DeviceContext* dc = overlay.Dc();
         m_scale = overlay.DpiScale();
@@ -132,7 +132,10 @@ namespace demo
         for (const MonitorInfo& m : GetMonitors())
         {
             m_monitors.push_back(ToRectF(m.bounds, origin));
+            m_workAreas.push_back(ToRectF(m.work, origin));
         }
+        m_floorBin = 6.0f * m_scale;
+        m_floorPile.assign(static_cast<size_t>(m_width / m_floorBin) + 2, 0.0f);
         for (const RECT& r : snapshot.taskbars)
         {
             m_taskbars.push_back(ToRectF(r, origin));
@@ -503,6 +506,69 @@ namespace demo
         }
     }
 
+    float DemolitionShow::FloorAt(float x) const
+    {
+        for (const D2D1_RECT_F& w : m_workAreas)
+        {
+            if (x >= w.left && x < w.right)
+            {
+                return w.bottom;
+            }
+        }
+        return m_height; // between monitors: bottom of the overlay
+    }
+
+    float DemolitionShow::GroundAt(const Building& b, float x) const
+    {
+        if (!m_options.rubbleToFloor)
+        {
+            return b.rect.bottom - PileHeight(b, x);
+        }
+        const int i = static_cast<int>(x / m_floorBin);
+        const float pile = (i >= 0 && i < static_cast<int>(m_floorPile.size())) ? m_floorPile[i] : 0.0f;
+        return FloorAt(x) - pile;
+    }
+
+    void DemolitionShow::Settle(Building& b, const Debris& d)
+    {
+        if (!m_options.rubbleToFloor)
+        {
+            AddToPile(b, d.x, d.w, d.h * kPileFactor);
+            return;
+        }
+        // One long rubble heap along the bottom of the screen. It can get to a
+        // quarter of the screen height before pieces just spread sideways.
+        const int count = static_cast<int>(m_floorPile.size());
+        const int i0 = static_cast<int>((d.x - d.w * 0.5f) / m_floorBin);
+        const int i1 = static_cast<int>((d.x + d.w * 0.5f) / m_floorBin);
+        const float cap = m_height * 0.25f;
+        const float amount = d.h * kPileFactor;
+        for (int i = i0 - 1; i <= i1 + 1; ++i)
+        {
+            if (i < 0 || i >= count)
+            {
+                continue;
+            }
+            const float a = (i < i0 || i > i1) ? amount * 0.5f : amount;
+            m_floorPile[i] = std::min(cap, m_floorPile[i] + a);
+        }
+        // Bigger chunks kick up a little dust when they hit the ground.
+        if (d.w * d.h > 400.0f * m_scale * m_scale && Random().Chance(0.35f))
+        {
+            Dust p;
+            p.x = d.x;
+            p.y = d.y;
+            p.vx = Random().Uniform(-30.0f, 30.0f) * m_scale;
+            p.vy = -Random().Uniform(10.0f, 40.0f) * m_scale;
+            p.radius = Random().Uniform(8.0f, 16.0f) * m_scale;
+            p.growth = Random().Uniform(15.0f, 30.0f) * m_scale;
+            p.life = Random().Uniform(1.0f, 2.2f);
+            p.alpha = 0.45f;
+            p.shade = Random().Int(0, 2);
+            m_dust.push_back(p);
+        }
+    }
+
     void DemolitionShow::UpdateDebris(float dt)
     {
         for (size_t i = 0; i < m_debris.size();)
@@ -517,7 +583,7 @@ namespace demo
 
             const float rad = d.angle * kPi / 180.0f;
             const float halfH = 0.5f * (std::fabs(std::cos(rad)) * d.h + std::fabs(std::sin(rad)) * d.w);
-            const float ground = b.rect.bottom - PileHeight(b, d.x);
+            const float ground = GroundAt(b, d.x);
 
             bool remove = false;
             if (d.y + halfH >= ground && d.vy > 0.0f)
@@ -525,7 +591,7 @@ namespace demo
                 d.y = ground - halfH;
                 if (d.vy < 140.0f * m_scale || d.age > 6.0f)
                 {
-                    AddToPile(b, d.x, d.w, d.h * kPileFactor);
+                    Settle(b, d);
                     m_toBake.push_back(d);
                     remove = true;
                 }

@@ -29,13 +29,21 @@ namespace demo
         std::vector<RECT> taskbars;          // Screen coordinates.
     };
 
+    struct ShowOptions
+    {
+        // false: rubble piles up at the foot of each window (default).
+        // true:  rubble falls all the way to the bottom of the screen (the top
+        //        of the taskbar) and piles up there.
+        bool rubbleToFloor = false;
+    };
+
     // Must run before the overlay is created so the overlay isn't captured.
     DesktopSnapshot TakeSnapshot();
 
     class DemolitionShow
     {
     public:
-        DemolitionShow(dd::Overlay& overlay, const DesktopSnapshot& snapshot);
+        DemolitionShow(dd::Overlay& overlay, const DesktopSnapshot& snapshot, const ShowOptions& options = {});
 
         void Update(float dt);
         bool Render(); // false if the device was lost
@@ -115,6 +123,10 @@ namespace demo
         void BakeSettledDebris();
         float PileHeight(const Building& b, float x) const;
         void AddToPile(Building& b, float x, float width, float amount);
+        // Where a piece of debris comes to rest (y of the top of the pile under x).
+        float GroundAt(const Building& b, float x) const;
+        void Settle(Building& b, const Debris& d);
+        float FloorAt(float x) const; // top of the taskbar / bottom of the work area
 
         void DrawBuilding(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake);
         void DrawCharges(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake);
@@ -130,6 +142,10 @@ namespace demo
         ComPtr<ID2D1Bitmap1> m_rubble;     // Settled debris, baked.
         std::vector<D2D1_RECT_F> m_taskbars;
         std::vector<D2D1_RECT_F> m_monitors;
+        std::vector<D2D1_RECT_F> m_workAreas;
+        ShowOptions m_options;
+        std::vector<float> m_floorPile; // rubble height across the screen (floor mode)
+        float m_floorBin = 6.0f;
         D2D1_COLOR_F m_desktopColor{};
 
         std::vector<Building> m_buildings; // Front-to-back.

@@ -6,13 +6,27 @@
 #include "Demolition.h"
 
 #include <objbase.h>
+#include <cwctype>
 
 using namespace dd;
 
-int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _In_ int)
+int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmdLine, _In_ int)
 {
     InitProcessDpiAwareness();
     const HRESULT coInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    // Command line: "floor" (or /floor, -floor, --floor) piles the rubble at
+    // the bottom of the screen instead of at the foot of each window.
+    demo::ShowOptions showOptions;
+    if (cmdLine)
+    {
+        std::wstring args(cmdLine);
+        for (wchar_t& ch : args)
+        {
+            ch = static_cast<wchar_t>(towlower(ch));
+        }
+        showOptions.rubbleToFloor = args.find(L"floor") != std::wstring::npos;
+    }
 
     int exitCode = 0;
     try
@@ -30,7 +44,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR, _I
         options.activate = true;
         overlay.Create(instance, options);
 
-        demo::DemolitionShow show(overlay, snapshot);
+        demo::DemolitionShow show(overlay, snapshot, showOptions);
         snapshot = demo::DesktopSnapshot{}; // Free the CPU copies.
 
         Timer timer;
