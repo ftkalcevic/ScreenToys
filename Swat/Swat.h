@@ -1,0 +1,144 @@
+// Swat.h - a SWAT team that patrols the tops of your windows, rappels down
+// their sides, throws grappling hooks up to higher windows and falls when the
+// window under their boots moves away or closes.
+#pragma once
+
+#include "../Common/Overlay.h"
+#include "../Common/WindowEnum.h"
+#include "../Common/D2DHelpers.h"
+
+namespace swat
+{
+    struct WinRect
+    {
+        HWND hwnd = nullptr;
+        D2D1_RECT_F r{}; // Overlay coordinates.
+    };
+
+    // A stretch of ledge an agent can stand on: the visible part of a window's
+    // top edge, or the floor (bottom of a monitor's work area, hwnd == null).
+    struct Surface
+    {
+        HWND hwnd = nullptr;
+        float y = 0, x0 = 0, x1 = 0;
+        bool leftEdge = false;  // x0 is the window's real left edge (a drop / corner).
+        bool rightEdge = false; // x1 is the window's real right edge.
+    };
+
+    // Snapshot of the desktop geometry, rebuilt every frame.
+    class World
+    {
+    public:
+        void Refresh(HWND exclude, POINT origin, float scale);
+
+        const WinRect* Find(HWND hwnd) const;
+        int ZIndex(HWND hwnd) const; // 0 = front; INT_MAX for the floor / unknown.
+        // Surface belonging to 'hwnd' (null = floor) at height y that contains x.
+        const Surface* SurfaceAt(HWND hwnd, float y, float x) const;
+        // Highest surface strictly below y that contains x.
+        const Surface* HighestBelow(float x, float y) const;
+        // First surface crossed moving down from y0 to y1 at x.
+        const Surface* Crossing(float x, float y0, float y1) const;
+        // Frontmost window in front of z-level 'aboveZ' that covers the point.
+        const WinRect* WallAt(float x, float y, int aboveZ) const;
+
+        const std::vector<Surface>& Surfaces() const { return m_surfaces; }
+        const std::vector<D2D1_RECT_F>& Monitors() const { return m_monitors; }
+        float Bottom() const { return m_bottom; }
+
+    private:
+        std::vector<WinRect> m_windows; // Front-to-back.
+        std::vector<Surface> m_surfaces;
+        std::vector<D2D1_RECT_F> m_monitors;
+        std::vector<D2D1_RECT_F> m_work;
+        float m_bottom = 0;
+    };
+
+    struct Agent
+    {
+        enum class State { Rappel, Walk, Aim, Land, Fall, Throw, Climb };
+
+        State state = State::Fall;
+        float x = 0, y = 0;     // Feet position, overlay coordinates.
+        float face = 1;         // +1 facing right, -1 facing left.
+        float speed = 60;
+        float vx = 0, vy = 0;
+        float stateTime = 0;
+        float duration = 0;     // For timed states.
+        float phase = 0;        // Animation phase.
+        float cooldown = 0;     // Delay before another climb.
+
+        // Heading for a corner of a window above, to hook onto it and climb.
+        bool seeking = false;
+        HWND seekHwnd = nullptr;
+        bool seekLeft = true;   // left or right corner of that window
+        float seekTime = 0;
+
+        // What we're standing on.
+        HWND hwnd = nullptr;    // null = floor
+        float relX = 0;         // x relative to the window's left edge
+        float floorY = 0;
+
+        // Rope anchor (relative to a window's top-left, or absolute if anchorHwnd is null).
+        bool hasRope = false;
+        bool ropeOnWall = true; // false when dropping in from the top of the screen
+        HWND anchorHwnd = nullptr;
+        float anchorRelX = 0, anchorRelY = 0;
+        float anchorX = 0, anchorY = 0; // resolved each frame
+        float stepX = 0;                // where to step off after climbing (relative to anchor)
+        float push = 0;                 // rappel push-off distance
+        float tint = 0;                 // small per-agent colour variation
+
+        // Grappling hook throw (State::Throw).
+        static constexpr int kRopePoints = 18;
+        int throwPhase = 0;             // 0 wind-up, 1 hook in flight, 2 pulling taut, 3 reeling in a miss
+        float throwT = 0;               // time in the current throw phase
+        int throwMisses = 0;
+        float hookX = 0, hookY = 0;     // hook position (overlay coords)
+        float hookVX = 0, hookVY = 0;
+        float hookLandDX = 0;           // where the hook should land, relative to the corner x
+        float hookCatchX = 0;           // where it actually landed, relative to the corner x
+        float ropeLen = 0;              // rope paid out
+        D2D1_POINT_2F rope[kRopePoints] = {};
+        D2D1_POINT_2F ropePrev[kRopePoints] = {};
+    };
+
+    class Team
+    {
+    public:
+        Team(dd::Overlay& overlay, int count);
+        void Update(float dt);
+        bool Render();
+
+    private:
+        void Spawn(Agent& a);
+        void SetStanding(Agent& a, const Surface& s, float x);
+        void StartFall(Agent& a, float vx, float vy);
+        void StartRappel(Agent& a, HWND hwnd, float anchorX, float anchorY, float faceToWall);
+        void StartClimb(Agent& a, HWND hwnd, float cornerX, float cornerY, float faceToWall);
+        void SetAnchor(Agent& a, HWND hwnd, float ax, float ay);
+        bool ResolveAnchor(Agent& a);
+        void AtLedgeEnd(Agent& a, const Surface& s, float dir);
+        bool TryClimbFromBelow(Agent& a, float prevX);
+        bool PickClimbTarget(Agent& a, const Surface& standing);
+        bool UpdateSeek(Agent& a, float prevX, const Surface& standing);
+        void UpdateThrow(Agent& a, float dt);
+        void LaunchHook(Agent& a);
+        void StepRope(Agent& a, D2D1_POINT_2F hand, float dt);
+        D2D1_POINT_2F NearHand(const Agent& a) const;
+        void DrawHook(ID2D1DeviceContext* dc, D2D1_POINT_2F eye, float angle);
+
+        void UpdateAgent(Agent& a, float dt);
+        void UpdateStanding(Agent& a, float dt);
+        void DrawAgent(ID2D1DeviceContext* dc, const Agent& a);
+
+        dd::Overlay& m_overlay;
+        World m_world;
+        std::vector<Agent> m_agents;
+        std::vector<float> m_spawnDelay;
+        float m_scale = 1.0f;
+
+        ComPtr<ID2D1SolidColorBrush> m_brush;
+        ComPtr<ID2D1StrokeStyle> m_round;
+    };
+}

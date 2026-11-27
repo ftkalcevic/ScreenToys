@@ -1,0 +1,69 @@
+# Dancing Desktop 2
+
+Two animated Windows desktop toys in one Visual Studio solution (C++17, Direct2D on a
+D3D11 + DirectComposition swap chain, no external dependencies).
+
+| Project | What it does | How to quit |
+|---|---|---|
+| **Demolition** | Freezes the desktop, then demolishes every window front to back like a building implosion: charges blink along the base, the blast shakes the screen, the window drops into its own footprint floor by floor, debris scatters into a rubble pile and dust rolls out. When it's over the overlay fades back to your real desktop. | Esc, any mouse click, or Ctrl+Alt+Q |
+| **Swat** | A SWAT team drops in from the top of the screen and patrols the tops of your windows. At a window's corner they rappel down its side; at a taller window they throw a grappling hook and climb up; if you move, cover, minimise or close the window they're on, they ride along or fall. Optional command line: number of agents (`Swat.exe 10`, default 6). | Right-click the tray icon > Exit, or Ctrl+Alt+Q |
+
+Your real windows are never moved or changed. Everything is drawn on a fullscreen, topmost,
+per-pixel-alpha overlay that spans every monitor.
+
+## Building
+
+1. Open `DancingDesktop2.sln` in Visual Studio 2022 (or later) with the **Desktop development with C++** workload.
+2. Pick `x64` and `Debug` or `Release`, then Build Solution.
+3. The exes land in `bin\x64\<Configuration>\`.
+
+The projects use toolset **v143** and the latest installed Windows 10/11 SDK. If you're on
+VS 2026 and don't have v143 installed, right-click the solution > **Retarget solution**
+(or set Platform Toolset to v145 in project properties). On VS 2019, set the toolset to v142.
+
+## Layout
+
+```
+DancingDesktop2.sln
+Common/        shared code, compiled into both projects
+  Overlay.*      fullscreen click-through overlay window + D3D11/D2D/DirectComposition setup, tray icon, Ctrl+Alt+Q hotkey
+  WindowEnum.*   lists visible top-level windows front-to-back (skips cloaked, tool and transparent windows)
+  Capture.*      PrintWindow(PW_RENDERFULLCONTENT) window capture, screen grab, WIC image loading
+  D2DHelpers.h   offscreen bitmaps, brushes
+  Util.h         random numbers, timer, helpers
+Demolition/    Main.cpp, Demolition.h/.cpp
+Swat/          Main.cpp, Swat.h/.cpp
+```
+
+## How it works
+
+- **Overlay**: a `WS_POPUP` window with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW`
+  (plus `WS_EX_TRANSPARENT` for click-through) covering the virtual screen. A premultiplied-alpha
+  flip-model swap chain is attached with DirectComposition, and Direct2D draws into it. The process is
+  per-monitor DPI aware (v2) so all coordinates are physical pixels.
+- **Demolition** captures everything *before* the overlay appears: one screen grab (used for the desktop
+  icons and the taskbar) and a `PrintWindow` capture of each window, which also gets the parts hidden
+  behind other windows. The wallpaper (from `SPI_GETDESKWALLPAPER`) is drawn behind each window so the
+  space it leaves is empty. The Demolition overlay is *not* click-through, on purpose: while the show runs
+  you can't see your real windows, so a click ends the show instead of landing on something invisible.
+- **Swat** rebuilds the desktop geometry every frame: each window's visible top edge becomes a ledge
+  (minus parts covered by windows in front) and the bottom of each monitor's work area is the floor.
+  Agents remember which window they're on and their offset, so they move with it.
+
+## Known limits
+
+- Windows of elevated (admin) apps, apps that use `SetWindowDisplayAffinity`, and UAC prompts can't be captured
+  with `PrintWindow`. Demolition falls back to the on-screen pixels for those, so any part hidden behind another
+  window shows whatever was covering it.
+- Some UWP / WinUI windows render black through `PrintWindow`; these use the same screen-pixel fallback.
+- Desktop icons only appear where no window covers them in the original screen grab.
+- Plugging in or removing a monitor while Swat runs isn't handled. Restart it.
+- Possible upgrade: switch Demolition's capture to `Windows.Graphics.Capture` (C++/WinRT) for better results with
+  modern apps.
+
+## Tweaking
+
+- Demolition timing and look: constants at the top of `Demolition/Demolition.cpp` (`kChargeTime`, `kHangTime`,
+  `kPileFactor`, ...) and `b.gravity` / `b.tiltMax` in the constructor.
+- Swat behaviour: chances and speeds in `Team::AtLedgeEnd`, `Team::TryClimbFromBelow` and `Team::UpdateAgent`.
+  The figure is drawn procedurally in `Team::DrawAgent` and `PoseFor`, about 36 px tall at 100% scaling.

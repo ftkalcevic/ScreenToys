@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Demolition", "Demolition\Demolition.vcxproj", "{26B6FAFD-967B-47B2-B928-741D5C889F83}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Swat", "Swat\Swat.vcxproj", "{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{76157668-0650-4C18-B16F-2D660B9638FD}"
+	ProjectSection(SolutionItems) = preProject
+		README.md = README.md
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{26B6FAFD-967B-47B2-B928-741D5C889F83}.Debug|x64.ActiveCfg = Debug|x64
+		{26B6FAFD-967B-47B2-B928-741D5C889F83}.Debug|x64.Build.0 = Debug|x64
+		{26B6FAFD-967B-47B2-B928-741D5C889F83}.Release|x64.ActiveCfg = Release|x64
+		{26B6FAFD-967B-47B2-B928-741D5C889F83}.Release|x64.Build.0 = Release|x64
+		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Debug|x64.ActiveCfg = Debug|x64
+		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Debug|x64.Build.0 = Debug|x64
+		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Release|x64.ActiveCfg = Release|x64
+		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {A1C4E2B7-3D5F-4C8A-9E21-6B7D8F0A1C3E}
+	EndGlobalSection
+EndGlobal
