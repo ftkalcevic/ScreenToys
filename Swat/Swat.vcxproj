@@ -97,6 +97,7 @@
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="Swat.cpp" />
     <ClCompile Include="DesktopIcons.cpp" />
+    <ClCompile Include="Chase.cpp" />
     <ClCompile Include="..\Demolition\Demolition.cpp" />
     <ClCompile Include="..\Common\Overlay.cpp" />
     <ClCompile Include="..\Common\WindowEnum.cpp" />

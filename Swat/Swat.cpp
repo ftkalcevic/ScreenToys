@@ -158,6 +158,35 @@ namespace swat
         {
             addLedge(nullptr, work.bottom, work.left, work.right, m_windows.size(), false, -1);
         }
+        // Monitors side by side at the same height: one continuous floor, so the
+        // team can walk from screen to screen. (Different heights stay separate;
+        // AtLedgeEnd hops, rappels, jumps or climbs between them.)
+        for (bool merged = true; merged;)
+        {
+            merged = false;
+            for (size_t i = 0; i < m_surfaces.size() && !merged; ++i)
+            {
+                Surface& a = m_surfaces[i];
+                if (a.hwnd || a.icon >= 0)
+                {
+                    continue;
+                }
+                for (size_t j = i + 1; j < m_surfaces.size(); ++j)
+                {
+                    const Surface& b = m_surfaces[j];
+                    if (!b.hwnd && b.icon < 0 && std::fabs(a.y - b.y) < 0.5f &&
+                        a.x1 >= b.x0 - 1.0f && b.x1 >= a.x0 - 1.0f)
+                    {
+                        a.x0 = std::min(a.x0, b.x0);
+                        a.x1 = std::max(a.x1, b.x1);
+                        m_surfaces.erase(m_surfaces.begin() + static_cast<std::ptrdiff_t>(j));
+                        merged = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         // Extra ledges (desktop icon tops), hidden wherever a window covers them.
         if (extra)
         {
@@ -273,6 +302,19 @@ namespace swat
                 D2D1_LINE_JOIN_ROUND),
             nullptr, 0, &m_round), "CreateStrokeStyle");
 
+        // Lettering for the police van.
+        if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(m_dwrite.GetAddressOf()))))
+        {
+            m_dwrite->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_BLACK, DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL, 17.0f * m_scale, L"", &m_vanFont);
+            if (m_vanFont)
+            {
+                m_vanFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                m_vanFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            }
+        }
+
         m_world.Refresh(overlay.Hwnd(), overlay.Origin(), m_scale);
         UpdateTrayMenu();
         m_agents.resize(static_cast<size_t>(count));
@@ -296,6 +338,7 @@ namespace swat
         {
             m_tasks[static_cast<size_t>(a.task)].agent = -1; // someone else will plant it
         }
+        const bool bad = a.bad;
         a = Agent{};
         a.x = Random().Uniform(mon.left + margin, std::max(mon.left + margin + 1.0f, mon.right - margin));
         a.y = mon.top;
@@ -309,6 +352,17 @@ namespace swat
         a.anchorX = a.x;
         a.anchorY = mon.top;
         a.cooldown = 2.0f;
+        if (bad)
+        {
+            // The bad guy: 20% better than the best of the team, and he drops
+            // in well away from them.
+            a.bad = true;
+            a.perf = 1.2f;
+            a.speed = 85.0f * 1.2f * m_scale;
+            a.tint = 0.0f;
+            a.x = BadGuySpawnX(mon);
+            a.anchorX = a.x;
+        }
     }
 
     void Team::SetStanding(Agent& a, const Surface& s, float x)
@@ -434,7 +488,11 @@ namespace swat
         const bool realEdge = dir > 0 ? s.rightEdge : s.leftEdge;
         const float xOut = xEdge + dir * 10.0f * sc;
 
-        if (Random().Chance(0.1f))
+        if (a.bad && a.running && FleeJump(a, s))
+        {
+            return; // on the run: leap to whatever gets him furthest from the team
+        }
+        if (!a.running && Random().Chance(0.1f))
         {
             a.face = -dir;
             return;
@@ -453,6 +511,62 @@ namespace swat
             if ((!below || below->icon < 0) && Random().Chance(0.8f))
             {
                 a.face = -dir;
+                return;
+            }
+        }
+
+        // The end of the floor at the edge of a monitor: is there another
+        // monitor's floor just beyond (lower, higher, or across a small gap)?
+        if (!s.hwnd && s.icon < 0)
+        {
+            const Surface* next = nullptr;
+            float gap = 1e9f;
+            for (const Surface& f : m_world.Surfaces())
+            {
+                if (&f == &s || f.hwnd || f.icon >= 0)
+                {
+                    continue;
+                }
+                const float g = dir > 0 ? f.x0 - xEdge : xEdge - f.x1;
+                if (g >= -2.0f && g <= 60.0f * sc && g < gap)
+                {
+                    gap = g;
+                    next = &f;
+                }
+            }
+            if (next)
+            {
+                const float dy = next->y - a.y;
+                const float landX = xEdge + dir * std::max(30.0f * sc, gap + 25.0f * sc);
+                if (dy > 0.0f)
+                {
+                    // The next screen's floor is lower: hop, jump or rappel down to it.
+                    if (dy < 40.0f * sc && gap < 4.0f)
+                    {
+                        a.x = xOut;
+                        StartFall(a, dir * 70.0f * sc, -120.0f * sc);
+                    }
+                    else if (gap < 4.0f && Random().Chance(0.5f))
+                    {
+                        StartRappel(a, nullptr, xEdge, a.y, -dir);
+                    }
+                    else
+                    {
+                        LeapTo(a, landX, next->y);
+                    }
+                }
+                else if (-dy <= 160.0f * sc * a.perf)
+                {
+                    LeapTo(a, landX, next->y); // a step up: jump it
+                }
+                else if (gap < 4.0f)
+                {
+                    StartClimb(a, nullptr, xEdge, next->y, dir); // a tall step: hook up the side of the screen
+                }
+                else
+                {
+                    a.face = -dir;
+                }
                 return;
             }
         }
@@ -750,7 +864,7 @@ namespace swat
             const float r = 10.0f * sc;
             a.hookX = hand.x + a.face * std::cos(ang) * r;
             a.hookY = hand.y + std::sin(ang) * r;
-            if (a.throwT >= kWindUpTime)
+            if (a.throwT >= kWindUpTime / a.perf)
             {
                 LaunchHook(a);
             }
@@ -830,14 +944,14 @@ namespace swat
 
         case 2: // Pull the rope taut: the hook drags back and bites on the corner.
         {
-            const float t = Smooth(a.throwT / kPullTime);
+            const float t = Smooth(a.throwT * a.perf / kPullTime);
             a.hookX = a.anchorX + Lerp(a.hookCatchX, a.face * 2.0f * sc, t);
             a.hookY = a.anchorY;
             const float straight = Dist(hand, D2D1::Point2F(a.anchorX, a.anchorY)) +
                 std::fabs(a.hookX - a.anchorX);
             a.ropeLen = std::max(straight, Lerp(a.ropeLen, straight, std::min(1.0f, dt * 10.0f)));
             StepRope(a, hand, dt);
-            if (a.throwT >= kPullTime)
+            if (a.throwT >= kPullTime / a.perf)
             {
                 a.state = Agent::State::Climb;
                 a.stateTime = 0.0f;
@@ -924,17 +1038,35 @@ namespace swat
         case Agent::State::Walk:
         {
             const float prevX = a.x;
-            a.x += a.face * a.speed * dt;
-            a.phase += dt * a.speed / (9.0f * m_scale);
+            const float speed = a.speed * (a.running ? 1.7f : 1.0f); // sprinting in a chase
+            a.x += a.face * speed * dt;
+            a.phase += dt * speed / (9.0f * m_scale);
+            const float faceBefore = a.face;
             if (a.face > 0 && a.x >= s->x1)
             {
                 a.x = s->x1;
                 AtLedgeEnd(a, *s, 1.0f);
+                if (a.running && a.face != faceBefore)
+                {
+                    a.chaseHold = 1.2f; // dead end: let them turn round before steering again
+                }
             }
             else if (a.face < 0 && a.x <= s->x0)
             {
                 a.x = s->x0;
                 AtLedgeEnd(a, *s, -1.0f);
+                if (a.running && a.face != faceBefore)
+                {
+                    a.chaseHold = 1.2f;
+                }
+            }
+            else if (a.running)
+            {
+                // Chasing or fleeing: no dawdling, but take a window corner on the way.
+                if (a.cooldown <= 0.0f)
+                {
+                    TryClimbFromBelow(a, prevX);
+                }
             }
             else if (UpdateIconSeek(a, prevX, *s))
             {
@@ -1037,7 +1169,7 @@ namespace swat
             }
             a.x = a.anchorX - a.face * 4.0f * sc;
             // Long ropes are climbed faster so a tall climb doesn't take forever.
-            a.y -= std::min(260.0f * sc, 75.0f * sc + 0.25f * (a.y - a.anchorY)) * dt;
+            a.y -= std::min(260.0f * sc, 75.0f * sc + 0.25f * (a.y - a.anchorY)) * a.perf * dt;
             a.phase += dt * 7.0f;
             if (a.y <= a.anchorY)
             {
@@ -1072,13 +1204,13 @@ namespace swat
                 const float kick = std::fabs(std::sin(a.phase));
                 a.push = 16.0f * sc * kick;
                 a.x = a.anchorX - a.face * (2.0f * sc + a.push);
-                a.y += (90.0f + 160.0f * kick) * sc * dt;
+                a.y += (90.0f + 160.0f * kick) * sc * a.perf * dt;
             }
             else
             {
                 a.phase += dt * 3.0f;
                 a.x = a.anchorX;
-                a.y += 200.0f * sc * dt;
+                a.y += 200.0f * sc * a.perf * dt;
             }
             if (const Surface* land = m_world.Crossing(a.x, prevY, a.y))
             {
@@ -1197,6 +1329,12 @@ namespace swat
             }
             break;
 
+        case Agent::State::Hide:
+        case Agent::State::Caught:
+        case Agent::State::Escort:
+        case Agent::State::Boarding:
+            break; // the bad guy's own states: see Chase.cpp
+
         case Agent::State::Fall:
         {
             const float prevY = a.y;
@@ -1256,6 +1394,7 @@ namespace swat
             }
         }
         RefreshWorld();
+        UpdateBadGuy(dt); // the chase game: bad guy, who's chasing whom, the police van
         for (size_t i = 0; i < m_agents.size(); ++i)
         {
             if (m_spawnDelay[i] > 0.0f)
@@ -1267,7 +1406,10 @@ namespace swat
                 }
                 continue;
             }
-            UpdateAgent(m_agents[i], dt);
+            if (!m_agents[i].escorting) // the escort is moved along with the bad guy (Chase.cpp)
+            {
+                UpdateAgent(m_agents[i], dt);
+            }
         }
     }
 
@@ -1317,6 +1459,61 @@ namespace swat
                 p.upper[0] = 0.7f; p.fore[0] = 1.9f;
                 p.upper[1] = 0.9f; p.fore[1] = 1.7f;
                 p.gunA = 0.35f;
+                if (a.running)
+                {
+                    // Sprinting: long strides, leaning in, arms pumping.
+                    p.thigh[0] = 1.0f * std::sin(ph);
+                    p.thigh[1] = -p.thigh[0];
+                    p.shin[0] = p.thigh[0] - 1.3f * (0.5f + 0.5f * std::cos(ph));
+                    p.shin[1] = p.thigh[1] - 1.3f * (0.5f + 0.5f * std::cos(ph + kPi));
+                    p.lean = 0.38f;
+                    p.hipY = -15.0f - 1.2f * std::fabs(std::sin(ph));
+                    p.upper[0] = -0.9f * std::sin(ph); p.fore[0] = p.upper[0] + 1.6f;
+                    p.upper[1] = 0.9f * std::sin(ph);  p.fore[1] = p.upper[1] + 1.6f;
+                    p.gun = false;
+                }
+                break;
+
+            case Agent::State::Hide:
+                // Crouched low behind the icon.
+                p.hipY = -8.0f;
+                p.thigh[0] = 1.7f; p.shin[0] = -1.3f;
+                p.thigh[1] = 1.5f; p.shin[1] = -1.4f;
+                p.lean = 0.55f;
+                p.upper[0] = 1.0f; p.fore[0] = 2.2f;
+                p.upper[1] = 1.2f; p.fore[1] = 2.4f;
+                p.gun = false;
+                break;
+
+            case Agent::State::Caught:
+                // Hands up: it's a fair cop.
+                p.thigh[0] = -0.12f; p.shin[0] = -0.12f;
+                p.thigh[1] = 0.12f;  p.shin[1] = 0.12f;
+                p.upper[0] = 2.6f; p.fore[0] = 3.2f + 0.1f * std::sin(ph * 2.0f);
+                p.upper[1] = 2.7f; p.fore[1] = 3.3f + 0.1f * std::cos(ph * 2.0f);
+                p.lean = -0.05f;
+                p.gun = false;
+                break;
+
+            case Agent::State::Escort:
+            case Agent::State::Boarding:
+                // Hands cuffed behind the back.
+                if (a.state == Agent::State::Boarding)
+                {
+                    p.thigh[0] = 0.45f * std::sin(ph);
+                    p.thigh[1] = -p.thigh[0];
+                    p.shin[0] = p.thigh[0] - 0.6f * (0.5f + 0.5f * std::cos(ph));
+                    p.shin[1] = p.thigh[1] - 0.6f * (0.5f + 0.5f * std::cos(ph + kPi));
+                }
+                else
+                {
+                    p.thigh[0] = p.thigh[1] = 0.1f;
+                    p.shin[0] = p.shin[1] = -0.05f;
+                }
+                p.upper[0] = -0.45f; p.fore[0] = 0.35f;
+                p.upper[1] = -0.35f; p.fore[1] = 0.45f;
+                p.lean = 0.12f;
+                p.gun = false;
                 break;
 
             case Agent::State::Aim:
@@ -1454,6 +1651,16 @@ namespace swat
                 break;
             }
             }
+            if (a.bad)
+            {
+                p.gun = false; // the bad guy is unarmed
+            }
+            if (a.escorting)
+            {
+                // Escorting: far arm reaching forward, hand on his shoulder.
+                p.upper[1] = 1.35f; p.fore[1] = 1.5f;
+                p.gun = false;
+            }
             return p;
         }
     }
@@ -1508,14 +1715,21 @@ namespace swat
             Limb(Pt(shoulder.x, shoulder.y + 1.0f), p.upper[i], p.fore[i], 6.0f, 6.0f, elbow[i], hand[i]);
         }
 
+        // Hiding behind an icon: only a faint outline shows through. Climbing
+        // into the van: fading out.
+        const float opacity = (a.state == Agent::State::Hide ? 0.22f : 1.0f) * a.fade;
+        m_brush->SetOpacity(opacity);
+        const D2D1_COLOR_F ropeColor = a.bad ? D2D1::ColorF(0.30f, 0.85f, 0.25f, 1.0f)  // the bad guy's green rope
+                                             : D2D1::ColorF(0.78f, 0.68f, 0.48f, 1.0f);
+
         // Rope first, in screen space, so the agent is drawn over it.
         dc->SetTransform(Matrix3x2F::Identity());
         if (a.hasRope)
         {
             // While planting, the near hand is on the charge and the far hand holds the rope.
-            const D2D1_POINT_2F nearHand = m.TransformPoint(a.state == Agent::State::Plant ? hand[0] : hand[1]);
+            const D2D1_POINT_2F nearHand = m.TransformPoint(a.state == Agent::State::Plant || a.escorting ? hand[0] : hand[1]);
             const D2D1_POINT_2F anchor = Pt(a.anchorX, a.anchorY);
-            m_brush->SetColor(D2D1::ColorF(0.78f, 0.68f, 0.48f, 1.0f));
+            m_brush->SetColor(ropeColor);
             if (a.state == Agent::State::Throw)
             {
                 D2D1_POINT_2F hook = Pt(a.hookX, a.hookY);
@@ -1596,8 +1810,11 @@ namespace swat
 
         dc->SetTransform(m);
         const float t = a.tint;
-        const D2D1_COLOR_F uniform = D2D1::ColorF(0.13f + t, 0.16f + t, 0.24f + t, 1.0f);
-        const D2D1_COLOR_F uniformDark = D2D1::ColorF(0.08f + t, 0.10f + t, 0.15f + t, 1.0f);
+        // The team: navy uniform. The bad guy: purple hoodie over jeans.
+        const D2D1_COLOR_F uniform = a.bad ? D2D1::ColorF(0.48f, 0.16f, 0.55f, 1.0f) : D2D1::ColorF(0.13f + t, 0.16f + t, 0.24f + t, 1.0f);
+        const D2D1_COLOR_F uniformDark = a.bad ? D2D1::ColorF(0.34f, 0.10f, 0.40f, 1.0f) : D2D1::ColorF(0.08f + t, 0.10f + t, 0.15f + t, 1.0f);
+        const D2D1_COLOR_F jeans = a.bad ? D2D1::ColorF(0.18f, 0.26f, 0.48f, 1.0f) : uniform;
+        const D2D1_COLOR_F jeansDark = a.bad ? D2D1::ColorF(0.12f, 0.18f, 0.35f, 1.0f) : uniformDark;
         const D2D1_COLOR_F vest = D2D1::ColorF(0.05f, 0.05f, 0.06f, 1.0f);
         const D2D1_COLOR_F black = D2D1::ColorF(0.02f, 0.02f, 0.02f, 1.0f);
         const D2D1_COLOR_F skin = D2D1::ColorF(0.87f, 0.68f, 0.53f, 1.0f);
@@ -1621,8 +1838,31 @@ namespace swat
             dc->FillEllipse(D2D1::Ellipse(hand[i], 1.4f, 1.4f), b); // glove
         };
 
-        drawLeg(0, uniformDark);
+        drawLeg(0, jeansDark);
         drawArm(0, uniformDark);
+
+        if (a.bad)
+        {
+            // Hoodie, swag bag over the shoulder, red beanie and a black eye mask.
+            b->SetColor(D2D1::ColorF(0.55f, 0.40f, 0.22f, 1.0f));
+            dc->FillEllipse(D2D1::Ellipse(Pt(shoulder.x - 4.5f, Lerp(hip.y, shoulder.y, 0.55f)), 4.2f, 5.0f), b);
+            b->SetColor(D2D1::ColorF(0.30f, 0.20f, 0.10f, 1.0f));
+            dc->DrawLine(Pt(shoulder.x - 4.5f, Lerp(hip.y, shoulder.y, 0.55f) - 4.5f), Pt(shoulder.x + 1.0f, shoulder.y + 1.0f), b, 0.9f, r);
+            b->SetColor(uniform);
+            dc->DrawLine(hip, shoulder, b, 7.0f, r);
+            b->SetColor(skin);
+            dc->FillEllipse(D2D1::Ellipse(head, 3.2f, 3.2f), b);
+            b->SetColor(D2D1::ColorF(0.85f, 0.12f, 0.12f, 1.0f));
+            dc->FillEllipse(D2D1::Ellipse(Pt(head.x - 0.4f, head.y - 1.6f), 3.6f, 2.6f), b);
+            dc->FillEllipse(D2D1::Ellipse(Pt(head.x - 1.2f, head.y - 4.2f), 1.1f, 1.1f), b); // bobble
+            b->SetColor(black);
+            dc->DrawLine(Pt(head.x - 2.5f, head.y + 0.3f), Pt(head.x + 3.2f, head.y + 0.3f), b, 1.3f, r);
+            drawLeg(1, jeans);
+            drawArm(1, uniform);
+            dc->SetTransform(Matrix3x2F::Identity());
+            m_brush->SetOpacity(1.0f);
+            return;
+        }
 
         // Torso with tactical vest.
         b->SetColor(uniform);
@@ -1654,6 +1894,7 @@ namespace swat
             dc->DrawLine(Pt(h.x + cx * 2.0f, h.y + cy * 2.0f), Pt(h.x + cx * 2.0f - cy * 3.0f, h.y + cy * 2.0f + cx * 3.0f), b, 1.6f, r);
         }
         dc->SetTransform(Matrix3x2F::Identity());
+        m_brush->SetOpacity(1.0f);
     }
 
     bool Team::Render()
@@ -1663,6 +1904,11 @@ namespace swat
         {
             m_show->Draw(dc); // the frozen desktop being demolished
             dc->SetTransform(Matrix3x2F::Identity());
+        }
+        DrawVan(dc);
+        if (m_badActive)
+        {
+            DrawAgent(dc, m_bad);
         }
         for (size_t i = 0; i < m_agents.size(); ++i)
         {
@@ -1737,6 +1983,16 @@ namespace swat
         // While the frozen scene covers the screen, clicks shouldn't land on
         // windows you can't see.
         m_overlay.SetClickThrough(false);
+
+        // The chase is off while the team is busy: the bad guy slips away.
+        m_badActive = false;
+        m_van.active = false;
+        m_badDelay = 6.0f;
+        ReleaseEscort();
+        for (Agent& a : m_agents)
+        {
+            a.running = false;
+        }
 
         m_mission = Mission::Planting;
         m_target = -1;
@@ -2121,7 +2377,7 @@ namespace swat
             const float dx = (s.x0 + s.x1) * 0.5f - a.x;
             const float dy = s.y - a.y;
             const bool wrongWay = dir != 0.0f && dx * dir < -10.0f * sc; // straight up/down the column is fine
-            if (wrongWay || std::fabs(dx) > 320.0f * sc || dy < -maxRise || dy > 350.0f * sc)
+            if (wrongWay || std::fabs(dx) > 320.0f * sc * a.perf || dy < -maxRise * a.perf || dy > 350.0f * sc * a.perf)
             {
                 continue;
             }
@@ -2185,7 +2441,8 @@ namespace swat
             }
             const float dx = tx - a.x;
             const float dy = s.y - a.y;
-            if (std::fabs(dx) > 360.0f * sc)
+            const float reach = a.perf;
+            if (std::fabs(dx) > 360.0f * sc * reach)
             {
                 continue;
             }
@@ -2193,11 +2450,11 @@ namespace swat
             {
                 continue; // straight down: we'd just land back where we started (rappel instead)
             }
-            if (dy >= -170.0f * sc && dy <= 450.0f * sc && std::fabs(dx) + std::fabs(dy) > 25.0f * sc)
+            if (dy >= -170.0f * sc * reach && dy <= 450.0f * sc * reach && std::fabs(dx) + std::fabs(dy) > 25.0f * sc)
             {
                 options.push_back({ &s, tx, false });
             }
-            else if (onIcon && s.icon >= 0 && dy < -170.0f * sc && dy > -700.0f * sc &&
+            else if (onIcon && s.icon >= 0 && dy < -170.0f * sc * reach && dy > -700.0f * sc &&
                 tx >= standing.x0 + 6.0f * sc && tx <= standing.x1 - 6.0f * sc)
             {
                 // Too high to jump, straight up the column: hook over its top and climb.

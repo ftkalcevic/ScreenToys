@@ -53,6 +53,7 @@ namespace swat
 
         const std::vector<Surface>& Surfaces() const { return m_surfaces; }
         const std::vector<D2D1_RECT_F>& Monitors() const { return m_monitors; }
+        const std::vector<D2D1_RECT_F>& WorkAreas() const { return m_work; }
         float Bottom() const { return m_bottom; }
 
     private:
@@ -66,7 +67,8 @@ namespace swat
     struct Agent
     {
         enum class State { Rappel, Walk, Aim, Land, Fall, Throw, Climb,
-            Extract, Insert, Plant }; // demolition mission: winched up, fast-rope in, plant a charge
+            Extract, Insert, Plant,          // demolition mission: winched up, fast-rope in, plant a charge
+            Hide, Caught, Escort, Boarding }; // bad guy: behind an icon, hands up, lowered to the street, into the van
 
         State state = State::Fall;
         float x = 0, y = 0;     // Feet position, overlay coordinates.
@@ -106,6 +108,17 @@ namespace swat
         bool planted = false;
         int iconTarget = -1;            // being airlifted onto this desktop icon (icon play)
         int seekIcon = -1;              // normal mode: walking to this icon to hook onto it and climb up
+
+        // Chase game.
+        bool bad = false;               // the bad guy (different colours and rope)
+        float perf = 1.0f;              // 1.2 for the bad guy: 20% better at everything
+        bool running = false;           // chasing (SWAT) or fleeing (bad guy): sprinting, no dawdling
+        float chaseHold = 0;            // just turned round at a dead end: don't steer for a moment
+        int hideIcon = -1;              // icon he's hiding behind
+        float hideCooldown = 0;         // can't hide again until this runs out
+        float fade = 1.0f;              // drawing opacity (fades out climbing into the van)
+        bool onStreet = false;          // caught and lowered to the bottom of the screen
+        bool escorting = false;         // SWAT: walking the caught bad guy to the van, hand on his shoulder
 
         // Grappling hook throw (State::Throw).
         static constexpr int kRopePoints = 18;
@@ -184,6 +197,35 @@ namespace swat
         bool PlayHop(Agent& a, const Surface& standing);
         void LeapTo(Agent& a, float tx, float ty); // ballistic jump landing at (tx, ty)
 
+        // Chase game (Chase.cpp): one bad guy at a time, the team chases him,
+        // a touch catches him and the police van takes him away.
+        struct Van
+        {
+            bool active = false;
+            int stage = 0;       // 0 driving in, 1 waiting (door open), 2 closing up, 3 driving off
+            float x = 0;         // rear bumper, overlay coordinates
+            float y = 0;         // road (top of the taskbar)
+            float dir = 1;       // +1 driving right, -1 driving left
+            float speed = 0;
+            float stopX = 0;
+            float door = 0;      // 0 shut .. 1 open
+            float t = 0;         // time in this stage
+            float left = 0, right = 0; // the monitor it's driving across
+        };
+        void UpdateBadGuy(float dt);
+        void SpawnBadGuy();
+        void UpdateChase(float dt);
+        void UpdateCaught(float dt);
+        bool FleeJump(Agent& a, const Surface& standing);
+        void StartCatch(Agent& catcher);
+        void UpdateEscort(float dt);   // keeps the escorting agent beside the bad guy
+        void ReleaseEscort();          // back to normal duties
+        void UpdateVan(float dt);
+        void DrawVan(ID2D1DeviceContext* dc);
+        const Agent* NearestSwat(float x, float y, float* dist) const;
+        float StreetAt(float x) const; // bottom of the work area (top of the taskbar) under x
+        float BadGuySpawnX(const D2D1_RECT_F& mon) const;
+
         void UpdateAgent(Agent& a, float dt);
         void UpdateStanding(Agent& a, float dt);
         void DrawAgent(ID2D1DeviceContext* dc, const Agent& a);
@@ -206,6 +248,14 @@ namespace swat
         float m_playTime = 0.0f;
         std::vector<WinRect> m_frozen;
         std::vector<Surface> m_iconSurfaces;
+
+        Agent m_bad;
+        bool m_badActive = false;
+        float m_badDelay = 8.0f;  // until the next bad guy shows up
+        Van m_van;
+        int m_escort = -1;        // index of the agent escorting the bad guy, or -1
+        ComPtr<IDWriteFactory> m_dwrite;
+        ComPtr<IDWriteTextFormat> m_vanFont;
 
         ComPtr<ID2D1SolidColorBrush> m_brush;
         ComPtr<ID2D1StrokeStyle> m_round;
