@@ -7,6 +7,9 @@
     <Filter Include="Header Files">
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Common">
       <UniqueIdentifier>{E8E90A0A-C0F9-4797-A3D3-3543A62B4FF8}</UniqueIdentifier>
     </Filter>
@@ -17,6 +20,12 @@
     </ClCompile>
     <ClCompile Include="Swat.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="DesktopIcons.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Demolition\Demolition.cpp">
+      <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="..\Common\Overlay.cpp">
       <Filter>Common</Filter>
@@ -34,6 +43,12 @@
   <ItemGroup>
     <ClInclude Include="Swat.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DesktopIcons.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Demolition\Demolition.h">
+      <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\Util.h">
       <Filter>Common</Filter>
@@ -53,5 +68,18 @@
     <ClInclude Include="..\Common\Audio.h">
       <Filter>Common</Filter>
     </ClInclude>
+    <ClInclude Include="..\Common\AppIcon.h">
+      <Filter>Common</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Swat.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Swat.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
   </ItemGroup>
 </Project>

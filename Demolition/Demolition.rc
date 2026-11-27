@@ -1,0 +1,5 @@
+// Demolition.rc - Window Demolition resources.
+#include "../Common/AppIcon.h"
+
+// The first icon in the file is also the one Explorer shows for the .exe.
+IDI_APPICON ICON "Demolition.ico"

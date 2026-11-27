@@ -109,6 +109,13 @@
     <ClInclude Include="..\Common\Capture.h" />
     <ClInclude Include="..\Common\D2DHelpers.h" />
     <ClInclude Include="..\Common\Audio.h" />
+    <ClInclude Include="..\Common\AppIcon.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Demolition.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Demolition.ico" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

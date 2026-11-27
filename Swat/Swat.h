@@ -7,6 +7,10 @@
 #include "../Common/WindowEnum.h"
 #include "../Common/D2DHelpers.h"
 #include "../Common/Audio.h"
+#include "../Demolition/Demolition.h"
+#include "DesktopIcons.h"
+
+#include <memory>
 
 namespace swat
 {
@@ -24,13 +28,17 @@ namespace swat
         float y = 0, x0 = 0, x1 = 0;
         bool leftEdge = false;  // x0 is the window's real left edge (a drop / corner).
         bool rightEdge = false; // x1 is the window's real right edge.
+        int icon = -1;          // desktop icon index when this is the top of an icon
     };
 
     // Snapshot of the desktop geometry, rebuilt every frame.
     class World
     {
     public:
-        void Refresh(HWND exclude, POINT origin, float scale);
+        // frozen: use these windows instead of the live ones (the demolition scene).
+        // extra: more ledges to add, such as the tops of desktop icons.
+        void Refresh(HWND exclude, POINT origin, float scale,
+            const std::vector<WinRect>* frozen = nullptr, const std::vector<Surface>* extra = nullptr);
 
         const WinRect* Find(HWND hwnd) const;
         int ZIndex(HWND hwnd) const; // 0 = front; INT_MAX for the floor / unknown.
@@ -57,7 +65,8 @@ namespace swat
 
     struct Agent
     {
-        enum class State { Rappel, Walk, Aim, Land, Fall, Throw, Climb };
+        enum class State { Rappel, Walk, Aim, Land, Fall, Throw, Climb,
+            Extract, Insert, Plant }; // demolition mission: winched up, fast-rope in, plant a charge
 
         State state = State::Fall;
         float x = 0, y = 0;     // Feet position, overlay coordinates.
@@ -89,6 +98,14 @@ namespace swat
         float stepX = 0;                // where to step off after climbing (relative to anchor)
         float push = 0;                 // rappel push-off distance
         float tint = 0;                 // small per-agent colour variation
+        bool jumping = false;           // a deliberate jump (tucked pose) rather than a fall
+
+        // Demolition mission.
+        int task = -1;                  // index into Team::m_tasks
+        float targetY = 0;              // feet height to stop at when planting
+        bool planted = false;
+        int iconTarget = -1;            // being airlifted onto this desktop icon (icon play)
+        int seekIcon = -1;              // normal mode: walking to this icon to hook onto it and climb up
 
         // Grappling hook throw (State::Throw).
         static constexpr int kRopePoints = 18;
@@ -111,6 +128,10 @@ namespace swat
         Team(dd::Overlay& overlay, int count);
         void Update(float dt);
         bool Render();
+        void OnCommand(UINT command); // tray menu command ids (0 = none)
+
+        static constexpr UINT kCmdDemolish = 100;
+        static constexpr UINT kCmdRestore = 101;
 
     private:
         void Spawn(Agent& a);
@@ -131,6 +152,38 @@ namespace swat
         D2D1_POINT_2F NearHand(const Agent& a) const;
         void DrawHook(ID2D1DeviceContext* dc, D2D1_POINT_2F eye, float angle);
 
+        // Demolition mission.
+        enum class Mission { None, Planting, Playing, Ending };
+        struct PlantTask
+        {
+            int building = -1;
+            D2D1_POINT_2F pt{};
+            int agent = -1;
+            bool done = false;
+        };
+        void StartMission();
+        void RestoreDesktop();
+        void UpdateMission(float dt);
+        void UpdateTrayMenu();
+        void RefreshWorld();
+        bool IsFree(size_t index) const;
+        void AssignTasks();
+        void StartExtract(Agent& a);
+        float MonitorTopAt(float x) const;
+        // Leap to another desktop icon. dir: +1/-1 only icons that way, 0 either way.
+        bool TryJump(Agent& a, int fromIcon, float dir, float maxRise);
+        // Icon play: get an agent who isn't on an icon back onto one (jump, or
+        // winched up and dropped onto one).
+        void GoToIcon(Agent& a);
+        const Surface* IconSurface(int icon) const;
+        // Normal mode, on the floor: jump up to an icon, or head for one to climb.
+        bool HeadForIcon(Agent& a, const Surface& standing);
+        bool UpdateIconSeek(Agent& a, float prevX, const Surface& standing);
+        // Play: from an icon, jump (or grapple up the column) to another icon or
+        // onto a window; from a window, jump onto an icon.
+        bool PlayHop(Agent& a, const Surface& standing);
+        void LeapTo(Agent& a, float tx, float ty); // ballistic jump landing at (tx, ty)
+
         void UpdateAgent(Agent& a, float dt);
         void UpdateStanding(Agent& a, float dt);
         void DrawAgent(ID2D1DeviceContext* dc, const Agent& a);
@@ -140,6 +193,19 @@ namespace swat
         std::vector<Agent> m_agents;
         std::vector<float> m_spawnDelay;
         float m_scale = 1.0f;
+
+        Mission m_mission = Mission::None;
+        std::unique_ptr<demo::DemolitionShow> m_show;
+        DesktopIcons m_icons;      // demolition mission: icons drawn on the frozen scene
+        DesktopIcons m_liveIcons;  // normal mode: positions of the real icons, re-read every few seconds
+        float m_iconTimer = 0.0f;
+        int m_lastIconCount = -1;
+        std::vector<PlantTask> m_tasks;
+        int m_target = -1;        // building currently being wired up
+        float m_armDelay = 0.0f;
+        float m_playTime = 0.0f;
+        std::vector<WinRect> m_frozen;
+        std::vector<Surface> m_iconSurfaces;
 
         ComPtr<ID2D1SolidColorBrush> m_brush;
         ComPtr<ID2D1StrokeStyle> m_round;

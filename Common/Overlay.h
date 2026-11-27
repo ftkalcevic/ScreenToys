@@ -19,10 +19,19 @@ namespace dd
         // true:  mouse clicks pass straight through to the windows underneath.
         // false: the overlay takes the mouse; any click or Esc asks to quit.
         bool clickThrough = true;
+        // When not click-through: does a mouse click ask to quit?
+        bool clickQuits = true;
         // Show a notification-area icon with an Exit menu item.
         bool trayIcon = true;
         // Activate the overlay when shown (so it receives keyboard input).
         bool activate = false;
+    };
+
+    struct TrayMenuItem
+    {
+        UINT id = 0;          // command id (use values from 100 up)
+        std::wstring text;
+        bool enabled = true;
     };
 
     class Overlay
@@ -46,6 +55,14 @@ namespace dd
 
         // Re-asserts topmost z-order (other topmost windows can push in front).
         void KeepTopmost();
+
+        // Extra tray menu items, shown above Exit.
+        void SetTrayMenu(const std::vector<TrayMenuItem>& items) { m_trayItems = items; }
+        // The id of the tray menu item picked since the last call, or 0.
+        UINT TakeTrayCommand() { const UINT c = m_trayCommand; m_trayCommand = 0; return c; }
+
+        // Switch mouse click-through on or off at runtime.
+        void SetClickThrough(bool clickThrough);
 
         bool QuitRequested() const { return m_quit; }
         void RequestQuit() { m_quit = true; }
@@ -80,8 +97,12 @@ namespace dd
         float m_dpiScale = 1.0f;
         bool m_quit = false;
         bool m_trayAdded = false;
+        HINSTANCE m_instance = nullptr;
+        HICON m_trayIcon = nullptr; // Loaded from the exe's IDI_APPICON resource.
         bool m_hotkey = false;
         UINT m_taskbarCreatedMsg = 0;
+        std::vector<TrayMenuItem> m_trayItems;
+        UINT m_trayCommand = 0;
 
         ComPtr<ID3D11Device> m_d3d;
         ComPtr<IDXGISwapChain1> m_swapChain;

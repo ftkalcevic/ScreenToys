@@ -1,5 +1,6 @@
 // Overlay.cpp - see Overlay.h.
 #include "Overlay.h"
+#include "AppIcon.h"
 
 #include <shellapi.h>
 
@@ -16,6 +17,15 @@ namespace dd
     namespace
     {
         const wchar_t* kClassName = L"DancingDesktopOverlayWindow";
+
+        // The program's own icon (IDI_APPICON in its .rc file) at the given
+        // size, picked from the sizes in the .ico. Falls back to the stock icon.
+        HICON LoadAppIcon(HINSTANCE instance, int size)
+        {
+            HICON icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APPICON), IMAGE_ICON,
+                size, size, LR_DEFAULTCOLOR));
+            return icon ? icon : static_cast<HICON>(CopyIcon(LoadIconW(nullptr, IDI_APPLICATION)));
+        }
         constexpr UINT kTrayMessage = WM_APP + 1;
         constexpr UINT kTrayId = 1;
         constexpr int kHotkeyId = 1;
@@ -53,6 +63,11 @@ namespace dd
     Overlay::~Overlay()
     {
         RemoveTrayIcon();
+        if (m_trayIcon)
+        {
+            DestroyIcon(m_trayIcon);
+            m_trayIcon = nullptr;
+        }
         if (m_hwnd)
         {
             if (m_hotkey)
@@ -68,13 +83,15 @@ namespace dd
     void Overlay::Create(HINSTANCE instance, const OverlayOptions& options)
     {
         m_options = options;
+        m_instance = instance;
 
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = &Overlay::WndProc;
         wc.hInstance = instance;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wc.hIcon = LoadAppIcon(instance, GetSystemMetrics(SM_CXICON));
+        wc.hIconSm = LoadAppIcon(instance, GetSystemMetrics(SM_CXSMICON));
         wc.lpszClassName = kClassName;
         RegisterClassExW(&wc); // Fails harmlessly if already registered.
 
@@ -230,6 +247,20 @@ namespace dd
         }
     }
 
+    void Overlay::SetClickThrough(bool clickThrough)
+    {
+        m_options.clickThrough = clickThrough;
+        if (!m_hwnd)
+        {
+            return;
+        }
+        LONG_PTR ex = GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE);
+        ex = clickThrough ? (ex | WS_EX_TRANSPARENT) : (ex & ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT));
+        SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, ex);
+        SetWindowPos(m_hwnd, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
     void Overlay::AddTrayIcon()
     {
         NOTIFYICONDATAW nid{};
@@ -238,7 +269,13 @@ namespace dd
         nid.uID = kTrayId;
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = kTrayMessage;
-        nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        if (!m_trayIcon)
+        {
+            // Small icon size for the tray at the current DPI (16 px at 100%).
+            const UINT dpi = GetDpiForWindow(m_hwnd);
+            m_trayIcon = LoadAppIcon(m_instance, GetSystemMetricsForDpi(SM_CXSMICON, dpi ? dpi : 96));
+        }
+        nid.hIcon = m_trayIcon;
         wcsncpy_s(nid.szTip, m_options.title, _TRUNCATE);
         m_trayAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
     }
@@ -263,6 +300,14 @@ namespace dd
         {
             return;
         }
+        for (const TrayMenuItem& item : m_trayItems)
+        {
+            AppendMenuW(menu, MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED), item.id, item.text.c_str());
+        }
+        if (!m_trayItems.empty())
+        {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
         AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit  (Ctrl+Alt+Q)");
         POINT pt{};
         GetCursorPos(&pt);
@@ -274,6 +319,10 @@ namespace dd
         if (cmd == kMenuExit)
         {
             m_quit = true;
+        }
+        else if (cmd != 0)
+        {
+            m_trayCommand = cmd;
         }
     }
 
@@ -330,7 +379,7 @@ namespace dd
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN:
-            if (!m_options.clickThrough)
+            if (!m_options.clickThrough && m_options.clickQuits)
             {
                 m_quit = true;
             }

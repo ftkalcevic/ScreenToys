@@ -169,6 +169,7 @@ namespace demo
         {
             Building b;
             b.rect = ToRectF(cw.rect, origin);
+            b.hwnd = cw.info.hwnd;
             b.bitmap = CreateBitmap(dc, cw.image);
             if (!b.bitmap)
             {
@@ -231,6 +232,11 @@ namespace demo
         DrawIntoBitmap(dc, m_background.Get(), true, [&]
         {
             const D2D1_RECT_F full = D2D1::RectF(0, 0, m_width, m_height);
+            if (m_options.wallpaperBackground)
+            {
+                DrawWallpaper(dc); // the caller draws the icons itself
+                return;
+            }
             if (m_screen)
             {
                 // The real desktop (icons and all) wherever no window covers it...
@@ -264,7 +270,10 @@ namespace demo
         b.state = Building::State::Charging;
         b.stateTime = 0.0f;
         b.ledOn = false;
-        b.charges.clear();
+        if (!b.charges.empty())
+        {
+            return; // charges were planted for us
+        }
         const float w = b.W();
         const float h = b.H();
         const int n = Clamp(static_cast<int>(w / (140.0f * m_scale)) + 1, 2, 10);
@@ -543,28 +552,106 @@ namespace demo
         return FloorAt(x) - pile;
     }
 
-    void DemolitionShow::Settle(Building& b, const Debris& d)
+    float DemolitionShow::MaxFloorPile() const
+    {
+        return std::min(34.0f * m_scale, m_height * 0.04f);
+    }
+
+    bool DemolitionShow::FloorSpotFull(const Debris& d) const
+    {
+        const float shortSide = std::min(d.w, d.h);
+        const float longSide = std::max(d.w, d.h);
+        const float scale = std::min(1.0f, 12.0f * m_scale / std::max(1.0f, shortSide));
+        const float amount = shortSide * scale * 0.3f;
+        const float halfW = longSide * scale * 0.5f;
+        const int count = static_cast<int>(m_floorPile.size());
+        const int i0 = std::max(0, static_cast<int>((d.x - halfW) / m_floorBin));
+        const int i1 = std::min(count - 1, static_cast<int>((d.x + halfW) / m_floorBin));
+        float h = 0.0f;
+        for (int i = i0; i <= i1; ++i)
+        {
+            h = std::max(h, m_floorPile[i]);
+        }
+        return h + amount > MaxFloorPile();
+    }
+
+    void DemolitionShow::Settle(Building& b, Debris& d)
     {
         if (!m_options.rubbleToFloor)
         {
             AddToPile(b, d.x, d.w, d.h * kPileFactor);
             return;
         }
-        // One long rubble heap along the bottom of the screen. It can get to a
-        // quarter of the screen height before pieces just spread sideways.
+        // One long, low rubble heap along the bottom of the screen.
+        //  - Each chunk is crushed: it lies down flat (short side up) and is
+        //    shrunk so it is never thicker than kMaxChunk.
+        //  - The heap never gets taller than kMaxPile. A chunk that lands on a
+        //    full spot slides sideways to the nearest lower spot, so the heap
+        //    spreads out along the floor instead of growing upwards.
+        const float kMaxChunk = 12.0f * m_scale;
+        const float kMaxPile = MaxFloorPile();
+
+        const bool lieOnSide = d.h > d.w;
+        const float shortSide = std::min(d.w, d.h);
+        const float longSide = std::max(d.w, d.h);
+        d.scale = shortSide > kMaxChunk ? kMaxChunk / shortSide : 1.0f;
+        d.angle = (lieOnSide ? 90.0f : 0.0f) + (Random().Chance(0.5f) ? 180.0f : 0.0f) + Random().Uniform(-6.0f, 6.0f);
+        const float flatW = longSide * d.scale;
+        const float flatH = shortSide * d.scale;
+        const float amount = flatH * 0.3f;
+
         const int count = static_cast<int>(m_floorPile.size());
-        const int i0 = static_cast<int>((d.x - d.w * 0.5f) / m_floorBin);
-        const int i1 = static_cast<int>((d.x + d.w * 0.5f) / m_floorBin);
-        const float cap = m_height * 0.25f;
-        const float amount = d.h * kPileFactor;
-        for (int i = i0 - 1; i <= i1 + 1; ++i)
+        const int half = std::max(0, static_cast<int>(flatW * 0.5f / m_floorBin));
+        auto heightAt = [&](int centre)
+        {
+            float h = 0.0f;
+            for (int i = centre - half; i <= centre + half; ++i)
+            {
+                if (i >= 0 && i < count)
+                {
+                    h = std::max(h, m_floorPile[i]);
+                }
+            }
+            return h;
+        };
+
+        // Roll downhill: from where it landed, find the nearest spot (either
+        // side) that still has room. Small random bias so it doesn't always
+        // spill the same way.
+        int centre = Clamp(static_cast<int>(d.x / m_floorBin), 0, count - 1);
+        if (heightAt(centre) + amount > kMaxPile)
+        {
+            const int dir = Random().Chance(0.5f) ? 1 : -1;
+            int found = -1;
+            for (int step = 1; step < count && found < 0; ++step)
+            {
+                for (int sgn : { dir, -dir })
+                {
+                    const int c = centre + sgn * step;
+                    if (c >= 0 && c < count && heightAt(c) + amount <= kMaxPile)
+                    {
+                        found = c;
+                        break;
+                    }
+                }
+            }
+            if (found >= 0)
+            {
+                centre = found;
+            }
+        }
+        d.x = (centre + 0.5f) * m_floorBin;
+        const float base = heightAt(centre);
+        d.y = FloorAt(d.x) - base - flatH * 0.5f;
+
+        for (int i = centre - half - 1; i <= centre + half + 1; ++i)
         {
             if (i < 0 || i >= count)
             {
                 continue;
             }
-            const float a = (i < i0 || i > i1) ? amount * 0.5f : amount;
-            m_floorPile[i] = std::min(cap, m_floorPile[i] + a);
+            const float a = (i < centre - half || i > centre + half) ? amount * 0.5f : amount; // soften the edges
+            m_floorPile[i] = std::min(kMaxPile, std::max(m_floorPile[i], base) + a);
         }
         // Bigger chunks kick up a little dust when they hit the ground.
         if (d.w * d.h > 400.0f * m_scale * m_scale && Random().Chance(0.35f))
@@ -603,7 +690,21 @@ namespace demo
             if (d.y + halfH >= ground && d.vy > 0.0f)
             {
                 d.y = ground - halfH;
-                if (d.vy < 140.0f * m_scale || d.age > 6.0f)
+                if (m_options.rubbleToFloor && d.vy < 140.0f * m_scale && d.age < 6.0f && FloorSpotFull(d))
+                {
+                    // The heap is full here: tumble along the top of it towards
+                    // the lower side and settle where there's room.
+                    const float probe = 80.0f * m_scale;
+                    const float left = FloorAt(d.x - probe) - GroundAt(b, d.x - probe);
+                    const float right = FloorAt(d.x + probe) - GroundAt(b, d.x + probe);
+                    float dir = left < right ? -1.0f : (right < left ? 1.0f : (d.vx < 0.0f ? -1.0f : 1.0f));
+                    if (d.x < probe) dir = 1.0f;
+                    if (d.x > m_width - probe) dir = -1.0f;
+                    d.vx = dir * std::max(std::fabs(d.vx), 260.0f * m_scale);
+                    d.vy = 0.0f;
+                    d.spin = dir * 360.0f;
+                }
+                else if (d.vy < 140.0f * m_scale || d.age > 6.0f)
                 {
                     Settle(b, d);
                     m_toBake.push_back(d);
@@ -693,7 +794,7 @@ namespace demo
         m_shakeTime = std::max(0.0f, m_shakeTime - dt);
 
         // Demolish front-to-back so each blast reveals the windows behind.
-        if (m_next < m_buildings.size() && m_time >= m_nextStart)
+        if (!m_options.manual && m_next < m_buildings.size() && m_time >= m_nextStart)
         {
             StartCharging(m_buildings[m_next]);
             ++m_next;
@@ -730,16 +831,17 @@ namespace demo
         UpdateParticles(dt);
         BakeSettledDebris();
 
-        bool allGone = true;
-        for (const Building& b : m_buildings)
+        if (m_fadeRequested)
         {
-            if (b.state != Building::State::Gone)
+            m_fade -= dt / 1.5f;
+            if (m_fade <= 0.0f)
             {
-                allGone = false;
-                break;
+                m_fade = 0.0f;
+                m_done = true;
             }
+            return;
         }
-        if (allGone && m_debris.empty())
+        if (!m_options.manual && Settled())
         {
             // Let the dust settle, then fade back to the real desktop.
             m_endTimer += dt;
@@ -762,7 +864,9 @@ namespace demo
     void DemolitionShow::DrawDebris(ID2D1DeviceContext* dc, const Debris& d, const Matrix3x2F& world)
     {
         dc->SetTransform(Matrix3x2F::Rotation(d.angle) * Matrix3x2F::Translation(d.x, d.y) * world);
-        const D2D1_RECT_F dest = D2D1::RectF(-d.w * 0.5f, -d.h * 0.5f, d.w * 0.5f, d.h * 0.5f);
+        const float hw = d.w * 0.5f * d.scale;
+        const float hh = d.h * 0.5f * d.scale;
+        const D2D1_RECT_F dest = D2D1::RectF(-hw, -hh, hw, hh);
         DrawBitmapPart(dc, d.bitmap, dest, &d.src, D2D1_INTERPOLATION_MODE_LINEAR);
         // A coat of dust and a dark edge so the chunks read as rubble.
         m_brush->SetColor(D2D1::ColorF(0.55f, 0.52f, 0.47f, 0.22f));
@@ -771,12 +875,13 @@ namespace demo
         dc->DrawRectangle(dest, m_brush.Get(), 1.0f);
     }
 
-    void DemolitionShow::DrawCharges(ID2D1DeviceContext* dc, const Building& b, const Matrix3x2F& shake)
+    void DemolitionShow::DrawCharges(ID2D1DeviceContext* dc, const Building& b, const Matrix3x2F& shake, bool armed)
     {
         dc->SetTransform(shake);
         const float s = m_scale;
-        // Faster blinking as the countdown runs out.
-        const bool on = ChargeLedOn(b.stateTime);
+        // Armed: faster blinking as the countdown runs out. Not armed yet: a
+        // slow standby blink.
+        const bool on = armed ? ChargeLedOn(b.stateTime) : std::fmod(m_time, 1.0f) < 0.12f;
 
         // Det cord linking the charges.
         m_brush->SetColor(D2D1::ColorF(0.95f, 0.8f, 0.1f, 0.9f));
@@ -817,9 +922,9 @@ namespace demo
         case Building::State::Charging:
             dc->SetTransform(b.state == Building::State::Charging ? shake : Matrix3x2F::Identity());
             DrawBitmapPart(dc, b.bitmap.Get(), b.rect, nullptr, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-            if (b.state == Building::State::Charging)
+            if (!b.charges.empty())
             {
-                DrawCharges(dc, b, shake);
+                DrawCharges(dc, b, shake, b.state == Building::State::Charging);
             }
             return;
 
@@ -856,9 +961,76 @@ namespace demo
         }
     }
 
+    bool DemolitionShow::IsStanding(int i) const
+    {
+        const Building::State s = m_buildings[i].state;
+        return s == Building::State::Standing || s == Building::State::Charging;
+    }
+
+    bool DemolitionShow::IsArmed(int i) const
+    {
+        return m_buildings[i].state == Building::State::Charging;
+    }
+
+    std::vector<D2D1_POINT_2F> DemolitionShow::SuggestCharges(int i, int maxCount) const
+    {
+        std::vector<D2D1_POINT_2F> result;
+        const Building& b = m_buildings[i];
+        // Keep the charges on screen even if the window hangs off the bottom.
+        const D2D1_RECT_F r = Intersect(b.rect, D2D1::RectF(0, 0, m_width, FloorAt((b.rect.left + b.rect.right) * 0.5f)));
+        if (IsEmpty(r))
+        {
+            return result;
+        }
+        const float w = r.right - r.left;
+        const int n = Clamp(static_cast<int>(w / (250.0f * m_scale)) + 1, 2, std::max(2, maxCount));
+        const float y = r.bottom - std::min(b.rowH * 0.5f, 20.0f * m_scale);
+        for (int k = 0; k < n; ++k)
+        {
+            result.push_back(D2D1::Point2F(r.left + w * (k + 0.5f) / n, std::max(r.top + 4.0f * m_scale, y)));
+        }
+        return result;
+    }
+
+    void DemolitionShow::AddCharge(int i, D2D1_POINT_2F p)
+    {
+        m_buildings[i].charges.push_back(p);
+    }
+
+    void DemolitionShow::Arm(int i)
+    {
+        if (m_buildings[i].state == Building::State::Standing)
+        {
+            StartCharging(m_buildings[i]);
+        }
+    }
+
+    bool DemolitionShow::Settled() const
+    {
+        for (const Building& b : m_buildings)
+        {
+            if (b.state != Building::State::Gone)
+            {
+                return false;
+            }
+        }
+        return m_debris.empty() && m_pending.empty();
+    }
+
+    void DemolitionShow::BeginFadeOut()
+    {
+        m_fadeRequested = true;
+    }
+
     bool DemolitionShow::Render()
     {
         ID2D1DeviceContext* dc = m_overlay.BeginDraw();
+        Draw(dc);
+        return m_overlay.EndDraw();
+    }
+
+    void DemolitionShow::Draw(ID2D1DeviceContext* dc)
+    {
         const D2D1_RECT_F full = D2D1::RectF(0, 0, m_width, m_height);
 
         const bool fading = m_fade < 1.0f;
@@ -869,6 +1041,11 @@ namespace demo
         }
 
         DrawBitmapPart(dc, m_background.Get(), full, nullptr, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        if (m_underlay)
+        {
+            m_underlay(dc);
+            dc->SetTransform(Matrix3x2F::Identity());
+        }
 
         Matrix3x2F shake = Matrix3x2F::Identity();
         if (m_shakeTime > 0.0f)
@@ -946,6 +1123,5 @@ namespace demo
         {
             dc->PopLayer();
         }
-        return m_overlay.EndDraw();
     }
 }

@@ -62,7 +62,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dcomp.lib;dwmapi.lib;windowscodecs.lib;xaudio2.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dcomp.lib;dwmapi.lib;windowscodecs.lib;xaudio2.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>if exist "$(SolutionDir)Sounds\*.wav" xcopy /Y /I /D /Q "$(SolutionDir)Sounds\*.wav" "$(OutDir)Sounds"</Command>
@@ -84,7 +84,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dcomp.lib;dwmapi.lib;windowscodecs.lib;xaudio2.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dcomp.lib;dwmapi.lib;windowscodecs.lib;xaudio2.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
@@ -96,6 +96,8 @@
   <ItemGroup>
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="Swat.cpp" />
+    <ClCompile Include="DesktopIcons.cpp" />
+    <ClCompile Include="..\Demolition\Demolition.cpp" />
     <ClCompile Include="..\Common\Overlay.cpp" />
     <ClCompile Include="..\Common\WindowEnum.cpp" />
     <ClCompile Include="..\Common\Capture.cpp" />
@@ -103,12 +105,21 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Swat.h" />
+    <ClInclude Include="DesktopIcons.h" />
+    <ClInclude Include="..\Demolition\Demolition.h" />
     <ClInclude Include="..\Common\Util.h" />
     <ClInclude Include="..\Common\Overlay.h" />
     <ClInclude Include="..\Common\WindowEnum.h" />
     <ClInclude Include="..\Common\Capture.h" />
     <ClInclude Include="..\Common\D2DHelpers.h" />
     <ClInclude Include="..\Common\Audio.h" />
+    <ClInclude Include="..\Common\AppIcon.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Swat.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="Swat.ico" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

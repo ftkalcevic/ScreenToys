@@ -15,8 +15,8 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmd
     InitProcessDpiAwareness();
     const HRESULT coInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    // Command line: "floor" (or /floor, -floor, --floor) piles the rubble at
-    // the bottom of the screen instead of at the foot of each window.
+    // Rubble always falls to the bottom of the screen. Command line "window"
+    // (or /window, -window, --window) piles it at the foot of each window instead.
     demo::ShowOptions showOptions;
     if (cmdLine)
     {
@@ -25,7 +25,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmd
         {
             ch = static_cast<wchar_t>(towlower(ch));
         }
-        showOptions.rubbleToFloor = args.find(L"floor") != std::wstring::npos;
+        showOptions.rubbleToFloor = args.find(L"window") == std::wstring::npos;
     }
 
     int exitCode = 0;

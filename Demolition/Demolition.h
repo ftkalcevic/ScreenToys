@@ -9,6 +9,8 @@
 #include "../Common/D2DHelpers.h"
 #include "../Common/Audio.h"
 
+#include <functional>
+
 namespace demo
 {
     // A window's pixels captured before the overlay appears.
@@ -31,10 +33,19 @@ namespace demo
 
     struct ShowOptions
     {
-        // false: rubble piles up at the foot of each window (default).
         // true:  rubble falls all the way to the bottom of the screen (the top
-        //        of the taskbar) and piles up there.
-        bool rubbleToFloor = false;
+        //        of the taskbar) and settles into a low heap there (default).
+        // false: rubble piles up at the foot of each window.
+        bool rubbleToFloor = true;
+
+        // true: nothing happens on its own. The caller plants charges with
+        // AddCharge, starts each countdown with Arm, and ends the show with
+        // BeginFadeOut (used by the SWAT team's demolition mission).
+        bool manual = false;
+
+        // true: the background is plain wallpaper everywhere instead of the
+        // screen grab, so the caller can draw its own desktop icons (SetUnderlay).
+        bool wallpaperBackground = false;
     };
 
     // Must run before the overlay is created so the overlay isn't captured.
@@ -46,8 +57,25 @@ namespace demo
         DemolitionShow(dd::Overlay& overlay, const DesktopSnapshot& snapshot, const ShowOptions& options = {});
 
         void Update(float dt);
-        bool Render(); // false if the device was lost
+        bool Render(); // BeginDraw + Draw + EndDraw; false if the device was lost
+        void Draw(ID2D1DeviceContext* dc); // draw the whole scene into a frame someone else began
         bool Done() const { return m_done; }
+
+        // Drawn just above the background, below all the windows.
+        void SetUnderlay(std::function<void(ID2D1DeviceContext*)> underlay) { m_underlay = std::move(underlay); }
+
+        // ---- For manual mode (see ShowOptions::manual). Buildings are front-to-back.
+        int BuildingCount() const { return static_cast<int>(m_buildings.size()); }
+        D2D1_RECT_F BuildingRect(int i) const { return m_buildings[i].rect; }
+        HWND BuildingHwnd(int i) const { return m_buildings[i].hwnd; }
+        bool IsStanding(int i) const; // still up (including while its countdown runs)
+        bool IsArmed(int i) const;    // countdown running
+        // Good places for charges along the base of a building (on screen).
+        std::vector<D2D1_POINT_2F> SuggestCharges(int i, int maxCount) const;
+        void AddCharge(int i, D2D1_POINT_2F p); // a planted charge (idle LED blink)
+        void Arm(int i);                        // start the countdown with the planted charges
+        bool Settled() const;                   // every building down and no debris still flying
+        void BeginFadeOut();                    // fade the scene away; Done() once it's gone
 
     private:
         struct Building
@@ -55,6 +83,7 @@ namespace demo
             enum class State { Standing, Charging, Collapsing, Gone };
 
             D2D1_RECT_F rect{};
+            HWND hwnd = nullptr; // the real window it was captured from
             ComPtr<ID2D1Bitmap> bitmap;
             State state = State::Standing;
             float stateTime = 0.0f;
@@ -86,6 +115,7 @@ namespace demo
             float vx = 0, vy = 0;
             float angle = 0, spin = 0; // degrees, degrees/second
             float age = 0;
+            float scale = 1.0f; // < 1 once a chunk is crushed into the floor heap
             int building = 0;
         };
 
@@ -125,11 +155,14 @@ namespace demo
         void AddToPile(Building& b, float x, float width, float amount);
         // Where a piece of debris comes to rest (y of the top of the pile under x).
         float GroundAt(const Building& b, float x) const;
-        void Settle(Building& b, const Debris& d);
+        void Settle(Building& b, Debris& d);
+        // Floor mode: true if the heap under this chunk has no room left for it.
+        bool FloorSpotFull(const Debris& d) const;
+        float MaxFloorPile() const;
         float FloorAt(float x) const; // top of the taskbar / bottom of the work area
 
         void DrawBuilding(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake);
-        void DrawCharges(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake);
+        void DrawCharges(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake, bool armed);
         void DrawDebris(ID2D1DeviceContext* dc, const Debris& d, const D2D1::Matrix3x2F& world);
 
         dd::Overlay& m_overlay;
@@ -162,6 +195,8 @@ namespace demo
         float m_endTimer = 0.0f;
         float m_fade = 1.0f;
         bool m_done = false;
+        bool m_fadeRequested = false;
+        std::function<void(ID2D1DeviceContext*)> m_underlay;
 
         // Sounds are declared before m_audio so the voices are torn down first.
         // Each list holds the WAV variants from the Sounds folder, or the

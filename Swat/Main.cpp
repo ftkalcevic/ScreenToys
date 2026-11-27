@@ -2,6 +2,8 @@
 //
 // Runs until you pick Exit from the tray icon or press Ctrl+Alt+Q. The overlay
 // is click-through, so you can keep using your desktop while the team works.
+// Tray menu "Demolish the windows!" sends the team in to blow up every window
+// (a one-off show on a frozen copy of the desktop); "Restore desktop" ends it.
 //
 // Optional command line: number of agents, e.g. "Swat.exe 10" (default 6).
 #include "Swat.h"
@@ -32,6 +34,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmd
         OverlayOptions options;
         options.title = L"SWAT Team (right-click to exit)";
         options.clickThrough = true;
+        options.clickQuits = false; // during the demolition mission clicks are just swallowed
         options.trayIcon = true;
         options.activate = false;
         overlay.Create(instance, options);
@@ -49,6 +52,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmd
                 overlay.KeepTopmost();
                 topmostTimer = 0.0f;
             }
+            team.OnCommand(overlay.TakeTrayCommand());
             team.Update(dt);
             if (!team.Render())
             {

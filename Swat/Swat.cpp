@@ -2,6 +2,7 @@
 #include "Swat.h"
 
 #include <climits>
+#include <dwmapi.h>
 #include <utility>
 
 using namespace dd;
@@ -46,7 +47,8 @@ namespace swat
         }
     }
 
-    void World::Refresh(HWND exclude, POINT origin, float scale)
+    void World::Refresh(HWND exclude, POINT origin, float scale,
+        const std::vector<WinRect>* frozen, const std::vector<Surface>* extra)
     {
         m_windows.clear();
         m_surfaces.clear();
@@ -61,21 +63,31 @@ namespace swat
             m_bottom = std::max(m_bottom, m_monitors.back().bottom);
         }
 
-        EnumOptions opt;
-        opt.exclude = exclude;
-        opt.minWidth = 60;
-        opt.minHeight = 40;
-        for (const TopWindow& w : EnumerateTopWindows(opt))
+        if (frozen)
         {
-            m_windows.push_back({ w.hwnd, ToRectF(w.frame, origin) });
+            m_windows = *frozen;
+        }
+        else
+        {
+            EnumOptions opt;
+            opt.exclude = exclude;
+            opt.minWidth = 60;
+            opt.minHeight = 40;
+            for (const TopWindow& w : EnumerateTopWindows(opt))
+            {
+                m_windows.push_back({ w.hwnd, ToRectF(w.frame, origin) });
+            }
         }
 
         // Leave head room: no standing on ledges hard against the top of a monitor.
         const float clearance = 40.0f * scale;
         const float minLength = 24.0f * scale;
 
-        auto addLedge = [&](HWND hwnd, float y, float left, float right, size_t occluders, bool edges)
+        auto addLedge = [&](HWND hwnd, float y, float left, float right, size_t occluders, bool edges, int icon)
         {
+            // Icons in the top row sit right under the top of the screen; let
+            // the team stand on them anyway.
+            const float headRoom = icon >= 0 ? 0.0f : clearance;
             std::vector<Span> spans{ { left, right } };
             // Remove the parts hidden behind windows in front.
             for (size_t j = 0; j < occluders; ++j)
@@ -90,7 +102,7 @@ namespace swat
             std::vector<Span> pieces;
             for (const D2D1_RECT_F& m : m_monitors)
             {
-                if (y < m.top + clearance || y > m.bottom)
+                if (y < m.top + headRoom || y > m.bottom)
                 {
                     continue;
                 }
@@ -131,6 +143,7 @@ namespace swat
                 s.x1 = p.second;
                 s.leftEdge = edges && p.first == left;
                 s.rightEdge = edges && p.second == right;
+                s.icon = icon;
                 m_surfaces.push_back(s);
             }
         };
@@ -138,12 +151,20 @@ namespace swat
         for (size_t i = 0; i < m_windows.size(); ++i)
         {
             const WinRect& w = m_windows[i];
-            addLedge(w.hwnd, w.r.top, w.r.left, w.r.right, i, true);
+            addLedge(w.hwnd, w.r.top, w.r.left, w.r.right, i, true, -1);
         }
         // Floors: the bottom of each monitor's work area (top of the taskbar).
         for (const D2D1_RECT_F& work : m_work)
         {
-            addLedge(nullptr, work.bottom, work.left, work.right, m_windows.size(), false);
+            addLedge(nullptr, work.bottom, work.left, work.right, m_windows.size(), false, -1);
+        }
+        // Extra ledges (desktop icon tops), hidden wherever a window covers them.
+        if (extra)
+        {
+            for (const Surface& e : *extra)
+            {
+                addLedge(e.hwnd, e.y, e.x0, e.x1, m_windows.size(), true, e.icon);
+            }
         }
     }
 
@@ -253,6 +274,7 @@ namespace swat
             nullptr, 0, &m_round), "CreateStrokeStyle");
 
         m_world.Refresh(overlay.Hwnd(), overlay.Origin(), m_scale);
+        UpdateTrayMenu();
         m_agents.resize(static_cast<size_t>(count));
         for (int i = 0; i < count; ++i)
         {
@@ -270,6 +292,10 @@ namespace swat
         }
         const D2D1_RECT_F& mon = monitors[static_cast<size_t>(Random().Int(0, static_cast<int>(monitors.size()) - 1))];
         const float margin = 60.0f * m_scale;
+        if (a.task >= 0 && a.task < static_cast<int>(m_tasks.size()))
+        {
+            m_tasks[static_cast<size_t>(a.task)].agent = -1; // someone else will plant it
+        }
         a = Agent{};
         a.x = Random().Uniform(mon.left + margin, std::max(mon.left + margin + 1.0f, mon.right - margin));
         a.y = mon.top;
@@ -288,6 +314,12 @@ namespace swat
     void Team::SetStanding(Agent& a, const Surface& s, float x)
     {
         a.seeking = false;
+        a.seekIcon = -1;
+        a.jumping = false;
+        if (s.icon >= 0 && m_show)
+        {
+            m_icons.Bump(s.icon); // the (drawn) icon wobbles under the landing
+        }
         a.hwnd = s.hwnd;
         a.x = Clamp(x, s.x0, s.x1);
         a.y = s.y;
@@ -309,6 +341,8 @@ namespace swat
     void Team::StartFall(Agent& a, float vx, float vy)
     {
         a.seeking = false;
+        a.seekIcon = -1;
+        a.jumping = false;
         a.state = Agent::State::Fall;
         a.stateTime = 0.0f;
         a.hasRope = false;
@@ -367,6 +401,7 @@ namespace swat
     void Team::StartClimb(Agent& a, HWND hwnd, float cornerX, float cornerY, float faceToWall)
     {
         a.seeking = false;
+        a.seekIcon = -1;
         SetAnchor(a, hwnd, cornerX, cornerY);
         a.state = Agent::State::Throw;
         a.stateTime = 0.0f;
@@ -405,6 +440,23 @@ namespace swat
             return;
         }
 
+        // On a desktop icon: usually leap to another icon.
+        const bool playing = m_mission == Mission::Playing;
+        if (s.icon >= 0 && Random().Chance(playing ? 0.9f : 0.7f) && TryJump(a, s.icon, dir, 170.0f * sc))
+        {
+            return;
+        }
+        if (playing && s.icon >= 0)
+        {
+            // Mostly don't step off onto the floor; turn round instead.
+            const Surface* below = m_world.HighestBelow(xOut, a.y + 2.0f * sc);
+            if ((!below || below->icon < 0) && Random().Chance(0.8f))
+            {
+                a.face = -dir;
+                return;
+            }
+        }
+
         if (!realEdge)
         {
             // The ledge ends because another window is in the way: a wall.
@@ -425,7 +477,13 @@ namespace swat
             return;
         }
 
-        // A real corner of the window: there's a drop.
+        // A real corner of the window: sometimes leap off it onto a desktop icon.
+        if (s.hwnd && Random().Chance(0.3f) && PlayHop(a, s))
+        {
+            return;
+        }
+
+        // There's a drop.
         const Surface* below = m_world.HighestBelow(xOut, a.y + 2.0f * sc);
         if (!below)
         {
@@ -878,6 +936,10 @@ namespace swat
                 a.x = s->x0;
                 AtLedgeEnd(a, *s, -1.0f);
             }
+            else if (UpdateIconSeek(a, prevX, *s))
+            {
+                // Reached the icon and started throwing the hook up to it.
+            }
             else if (UpdateSeek(a, prevX, *s))
             {
                 // Reached the corner we were heading for and started climbing.
@@ -886,6 +948,10 @@ namespace swat
             {
                 // Still on the way to a corner: no distractions.
             }
+            else if (a.seekIcon >= 0)
+            {
+                // Still on the way to an icon.
+            }
             else if (a.cooldown <= 0.0f && TryClimbFromBelow(a, prevX))
             {
                 // Started climbing.
@@ -893,6 +959,19 @@ namespace swat
             else if (a.cooldown <= 0.0f && Random().Chance(0.3f * dt) && PickClimbTarget(a, *s))
             {
                 // Picked a window above to climb; heading for its corner.
+            }
+            else if (s->icon >= 0 && a.cooldown <= 0.0f && Random().Chance(0.45f * dt) && PlayHop(a, *s))
+            {
+                // On an icon: hopped (or started climbing) to another icon or a window.
+            }
+            else if (a.hwnd && a.cooldown <= 0.0f && Random().Chance(0.08f * dt) && PlayHop(a, *s))
+            {
+                // On a window: jumped down (or across) onto a desktop icon.
+            }
+            else if (!a.hwnd && s->icon < 0 && !m_show && a.cooldown <= 0.0f && Random().Chance(0.5f * dt) &&
+                HeadForIcon(a, *s))
+            {
+                // On the floor with desktop icons showing: jumped up, or heading for one to climb.
             }
             else if (Random().Chance(0.1f * dt))
             {
@@ -1016,6 +1095,108 @@ namespace swat
             break;
         }
 
+        case Agent::State::Extract:
+        {
+            // Winched up out of the top of the screen.
+            a.y -= 650.0f * sc * dt;
+            a.phase += dt * 3.0f;
+            if (a.iconTarget >= 0)
+            {
+                if (a.y < a.anchorY - 50.0f * sc)
+                {
+                    // Out of sight: move over the icon and fast-rope onto it.
+                    const Surface* s = IconSurface(a.iconTarget);
+                    if (!s)
+                    {
+                        a.iconTarget = -1;
+                        Spawn(a);
+                        break;
+                    }
+                    a.face = Random().Sign();
+                    a.x = Random().Uniform(s->x0 + 0.3f * (s->x1 - s->x0), s->x1 - 0.3f * (s->x1 - s->x0));
+                    a.anchorX = a.x;
+                    a.anchorY = MonitorTopAt(a.x) - 10.0f * sc;
+                    a.y = a.anchorY - 50.0f * sc;
+                    a.targetY = s->y;
+                    a.state = Agent::State::Insert;
+                    a.stateTime = 0.0f;
+                }
+                break;
+            }
+            if (a.task < 0 || a.task >= static_cast<int>(m_tasks.size()))
+            {
+                StartFall(a, 0.0f, 0.0f);
+                break;
+            }
+            if (a.y < a.anchorY - 50.0f * sc)
+            {
+                // Out of sight: reposition over the charge point and drop in.
+                const PlantTask& t = m_tasks[static_cast<size_t>(a.task)];
+                a.face = Random().Sign();
+                a.x = t.pt.x - a.face * 8.0f * sc; // hands reach forward to the spot
+                a.anchorX = a.x;
+                a.anchorY = MonitorTopAt(a.x) - 10.0f * sc;
+                a.y = a.anchorY - 50.0f * sc;
+                a.targetY = t.pt.y + 24.0f * sc;   // feet below, hands at the charge
+                a.planted = false;
+                a.state = Agent::State::Insert;
+                a.stateTime = 0.0f;
+            }
+            break;
+        }
+
+        case Agent::State::Insert:
+            // Fast-rope straight down the front of the window.
+            a.y += 520.0f * sc * dt;
+            a.phase += dt * 3.0f;
+            if (a.iconTarget >= 0)
+            {
+                if (a.y >= a.targetY)
+                {
+                    const Surface* s = IconSurface(a.iconTarget);
+                    a.iconTarget = -1;
+                    if (s)
+                    {
+                        SetStanding(a, *s, a.x);
+                        a.state = Agent::State::Land;
+                        a.cooldown = 1.0f;
+                    }
+                    else
+                    {
+                        StartFall(a, 0.0f, 0.0f);
+                    }
+                }
+                break;
+            }
+            if (a.y >= a.targetY)
+            {
+                a.y = a.targetY;
+                a.state = Agent::State::Plant;
+                a.stateTime = 0.0f;
+            }
+            break;
+
+        case Agent::State::Plant:
+            a.phase += dt * 10.0f;
+            if (!a.planted && a.stateTime > 0.45f)
+            {
+                a.planted = true;
+                if (a.task >= 0 && a.task < static_cast<int>(m_tasks.size()) && m_show)
+                {
+                    PlantTask& t = m_tasks[static_cast<size_t>(a.task)];
+                    m_show->AddCharge(t.building, t.pt);
+                    t.done = true;
+                }
+                a.task = -1;
+            }
+            if (a.stateTime > 0.75f)
+            {
+                // Job done: carry on down the rope to whatever is below.
+                a.state = Agent::State::Rappel;
+                a.stateTime = 0.0f;
+            }
+            break;
+
         case Agent::State::Fall:
         {
             const float prevY = a.y;
@@ -1044,7 +1225,37 @@ namespace swat
 
     void Team::Update(float dt)
     {
-        m_world.Refresh(m_overlay.Hwnd(), m_overlay.Origin(), m_scale);
+        if (m_show)
+        {
+            UpdateMission(dt);
+        }
+        else
+        {
+            // The real desktop icons rarely move: re-read their positions now and then.
+            m_iconTimer -= dt;
+            if (m_iconTimer <= 0.0f)
+            {
+                m_liveIcons.Load(m_overlay.Dc(), m_overlay.Origin(), m_scale, false);
+                m_iconTimer = 3.0f;
+                // Report changes: how many icons were read, and how many of
+                // them have a top edge the team can stand on (not under a window).
+                const int count = static_cast<int>(m_liveIcons.Icons().size());
+                int exposed = 0;
+                for (const Surface& surface : m_world.Surfaces())
+                {
+                    exposed += surface.icon >= 0 ? 1 : 0;
+                }
+                const int key = count * 1000 + exposed;
+                if (key != m_lastIconCount)
+                {
+                    m_lastIconCount = key;
+                    wchar_t msg[128];
+                    swprintf_s(msg, L"[Swat icons] normal mode: %d desktop icons, %d uncovered\n", count, exposed);
+                    OutputDebugStringW(msg);
+                }
+            }
+        }
+        RefreshWorld();
         for (size_t i = 0; i < m_agents.size(); ++i)
         {
             if (m_spawnDelay[i] > 0.0f)
@@ -1129,12 +1340,43 @@ namespace swat
                 break;
 
             case Agent::State::Fall:
+                if (a.jumping)
+                {
+                    // Tucked leap: knees up, arms forward.
+                    p.hipY = -14.0f;
+                    p.thigh[0] = 1.2f; p.shin[0] = -0.6f;
+                    p.thigh[1] = 1.5f; p.shin[1] = -0.3f;
+                    p.upper[0] = 1.6f; p.fore[0] = 2.0f;
+                    p.upper[1] = 1.8f; p.fore[1] = 2.2f;
+                    p.lean = 0.3f;
+                    p.gun = false;
+                    break;
+                }
                 p.thigh[0] = -0.5f; p.shin[0] = -0.9f;
                 p.thigh[1] = 0.6f;  p.shin[1] = 0.1f;
                 p.upper[0] = 2.6f + 0.3f * std::sin(ph); p.fore[0] = 2.8f;
                 p.upper[1] = 2.3f + 0.3f * std::cos(ph); p.fore[1] = 2.5f;
                 p.gun = false;
                 p.rot = 10.0f * std::sin(ph * 0.5f);
+                break;
+
+            case Agent::State::Extract:
+            case Agent::State::Insert:
+                // Hanging straight on the rope, legs together.
+                p.thigh[0] = p.thigh[1] = 0.2f;
+                p.shin[0] = p.shin[1] = -0.1f;
+                p.upper[1] = 3.0f; p.fore[1] = 3.1f;
+                p.upper[0] = 2.9f; p.fore[0] = 3.05f;
+                p.gun = false;
+                break;
+
+            case Agent::State::Plant:
+                // One hand on the rope, the other pressing the charge on.
+                p.thigh[0] = 0.4f; p.shin[0] = 0.0f;
+                p.thigh[1] = 0.1f; p.shin[1] = -0.2f;
+                p.upper[0] = 3.0f; p.fore[0] = 3.1f;
+                p.upper[1] = 1.45f + 0.08f * std::sin(ph); p.fore[1] = 1.6f;
+                p.gun = false;
                 break;
 
             case Agent::State::Rappel:
@@ -1270,7 +1512,8 @@ namespace swat
         dc->SetTransform(Matrix3x2F::Identity());
         if (a.hasRope)
         {
-            const D2D1_POINT_2F nearHand = m.TransformPoint(hand[1]);
+            // While planting, the near hand is on the charge and the far hand holds the rope.
+            const D2D1_POINT_2F nearHand = m.TransformPoint(a.state == Agent::State::Plant ? hand[0] : hand[1]);
             const D2D1_POINT_2F anchor = Pt(a.anchorX, a.anchorY);
             m_brush->SetColor(D2D1::ColorF(0.78f, 0.68f, 0.48f, 1.0f));
             if (a.state == Agent::State::Throw)
@@ -1416,6 +1659,11 @@ namespace swat
     bool Team::Render()
     {
         ID2D1DeviceContext* dc = m_overlay.BeginDraw();
+        if (m_show)
+        {
+            m_show->Draw(dc); // the frozen desktop being demolished
+            dc->SetTransform(Matrix3x2F::Identity());
+        }
         for (size_t i = 0; i < m_agents.size(); ++i)
         {
             if (m_spawnDelay[i] <= 0.0f)
@@ -1424,5 +1672,551 @@ namespace swat
             }
         }
         return m_overlay.EndDraw();
+    }
+
+    // ------------------------------------------------------------------
+    // Demolition mission
+    // ------------------------------------------------------------------
+
+    void Team::UpdateTrayMenu()
+    {
+        std::vector<TrayMenuItem> items;
+        items.push_back({ kCmdDemolish, L"Demolish the windows!", m_mission == Mission::None });
+        items.push_back({ kCmdRestore, L"Restore desktop", m_mission == Mission::Planting || m_mission == Mission::Playing });
+        m_overlay.SetTrayMenu(items);
+    }
+
+    void Team::OnCommand(UINT command)
+    {
+        if (command == kCmdDemolish)
+        {
+            StartMission();
+        }
+        else if (command == kCmdRestore)
+        {
+            RestoreDesktop();
+        }
+    }
+
+    float Team::MonitorTopAt(float x) const
+    {
+        for (const D2D1_RECT_F& m : m_world.Monitors())
+        {
+            if (x >= m.left && x < m.right)
+            {
+                return m.top;
+            }
+        }
+        return 0.0f;
+    }
+
+    void Team::StartMission()
+    {
+        if (m_mission != Mission::None)
+        {
+            return;
+        }
+
+        // Draw an empty frame so the team isn't in the screen grab, and give
+        // the compositor a moment to put it on screen.
+        m_overlay.BeginDraw();
+        m_overlay.EndDraw();
+        DwmFlush();
+        DwmFlush();
+
+        demo::DesktopSnapshot snapshot = demo::TakeSnapshot();
+        m_icons.Load(m_overlay.Dc(), m_overlay.Origin(), m_scale);
+
+        demo::ShowOptions options;
+        options.rubbleToFloor = true;       // all rubble ends up at the bottom of the screen
+        options.manual = true;              // we plant the charges and arm each window
+        options.wallpaperBackground = true; // we draw the desktop icons ourselves
+        m_show = std::make_unique<demo::DemolitionShow>(m_overlay, snapshot, options);
+        m_show->SetUnderlay([this](ID2D1DeviceContext* dc) { m_icons.Draw(dc); });
+
+        // While the frozen scene covers the screen, clicks shouldn't land on
+        // windows you can't see.
+        m_overlay.SetClickThrough(false);
+
+        m_mission = Mission::Planting;
+        m_target = -1;
+        m_tasks.clear();
+        m_armDelay = 0.0f;
+        UpdateTrayMenu();
+    }
+
+    void Team::RestoreDesktop()
+    {
+        if (!m_show || m_mission == Mission::Ending)
+        {
+            return;
+        }
+        // Call off any planting still going on.
+        for (Agent& a : m_agents)
+        {
+            a.task = -1;
+            a.iconTarget = -1;
+            if (a.state == Agent::State::Extract || a.state == Agent::State::Insert || a.state == Agent::State::Plant)
+            {
+                a.state = Agent::State::Rappel; // slide on down
+                a.stateTime = 0.0f;
+                a.hasRope = true;
+                a.ropeOnWall = false;
+                a.anchorHwnd = nullptr;
+            }
+        }
+        m_tasks.clear();
+        m_show->BeginFadeOut();
+        m_mission = Mission::Ending;
+        UpdateTrayMenu();
+    }
+
+    bool Team::IsFree(size_t index) const
+    {
+        if (m_spawnDelay[index] > 0.0f)
+        {
+            return false;
+        }
+        const Agent& a = m_agents[index];
+        return a.task < 0 &&
+            (a.state == Agent::State::Walk || a.state == Agent::State::Aim || a.state == Agent::State::Land);
+    }
+
+    void Team::StartExtract(Agent& a)
+    {
+        a.state = Agent::State::Extract;
+        a.stateTime = 0.0f;
+        a.seeking = false;
+        a.jumping = false;
+        a.hwnd = nullptr;
+        a.hasRope = true;
+        a.ropeOnWall = false;
+        a.anchorHwnd = nullptr;
+        a.anchorX = a.x;
+        a.anchorY = MonitorTopAt(a.x) - 10.0f * m_scale;
+    }
+
+    void Team::AssignTasks()
+    {
+        for (size_t t = 0; t < m_tasks.size(); ++t)
+        {
+            PlantTask& task = m_tasks[t];
+            if (task.done || task.agent >= 0)
+            {
+                continue;
+            }
+            // Nearest free agent.
+            int best = -1;
+            float bestDist = 1e9f;
+            for (size_t i = 0; i < m_agents.size(); ++i)
+            {
+                if (!IsFree(i))
+                {
+                    continue;
+                }
+                const float d = std::fabs(m_agents[i].x - task.pt.x);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = static_cast<int>(i);
+                }
+            }
+            if (best < 0)
+            {
+                return; // everyone's busy
+            }
+            task.agent = best;
+            Agent& a = m_agents[static_cast<size_t>(best)];
+            a.task = static_cast<int>(t);
+            StartExtract(a);
+        }
+    }
+
+    void Team::UpdateMission(float dt)
+    {
+        m_show->Update(dt);
+        m_icons.Update(dt);
+
+        switch (m_mission)
+        {
+        case Mission::Planting:
+        {
+            // Move on to the next window once the current one has blown.
+            const bool currentDone = m_target < 0 ||
+                (!m_show->IsStanding(m_target));
+            if (currentDone)
+            {
+                int next = -1;
+                for (int i = m_target + 1; i < m_show->BuildingCount(); ++i)
+                {
+                    if (m_show->IsStanding(i))
+                    {
+                        next = i;
+                        break;
+                    }
+                }
+                if (next < 0)
+                {
+                    // Nothing left standing: wait for the dust to settle, then play.
+                    if (m_show->Settled())
+                    {
+                        m_mission = Mission::Playing;
+                        m_playTime = 0.0f;
+                        UpdateTrayMenu();
+                    }
+                    break;
+                }
+                m_target = next;
+                m_tasks.clear();
+                m_armDelay = 0.0f;
+                for (const D2D1_POINT_2F& p : m_show->SuggestCharges(next, 6))
+                {
+                    PlantTask t;
+                    t.building = next;
+                    t.pt = p;
+                    m_tasks.push_back(t);
+                }
+            }
+
+            if (!m_show->IsArmed(m_target) && m_show->IsStanding(m_target))
+            {
+                bool allPlanted = true;
+                for (const PlantTask& t : m_tasks)
+                {
+                    allPlanted = allPlanted && t.done;
+                }
+                if (allPlanted)
+                {
+                    // Give the last agent a moment to slide clear, then arm it.
+                    m_armDelay += dt;
+                    if (m_armDelay > 0.6f)
+                    {
+                        m_show->Arm(m_target);
+                        m_tasks.clear();
+                    }
+                }
+                else
+                {
+                    AssignTasks();
+                }
+            }
+            break;
+        }
+
+        case Mission::Playing:
+        {
+            m_playTime += dt;
+            bool anyIcon = false;
+            for (const Surface& s : m_world.Surfaces())
+            {
+                anyIcon = anyIcon || s.icon >= 0;
+            }
+            if (!anyIcon)
+            {
+                // No desktop icons to play on (couldn't read them, or "Show
+                // desktop icons" is off): don't leave the team wandering along
+                // the taskbar. Pack up and bring the desktop back.
+                if (m_playTime > 2.0f)
+                {
+                    RestoreDesktop();
+                }
+                break;
+            }
+            for (size_t i = 0; i < m_agents.size(); ++i)
+            {
+                Agent& a = m_agents[i];
+                if (m_spawnDelay[i] > 0.0f || a.iconTarget >= 0)
+                {
+                    continue;
+                }
+                const bool standing = a.state == Agent::State::Walk || a.state == Agent::State::Aim ||
+                    (a.state == Agent::State::Land && a.stateTime > 0.2f);
+                if (!standing)
+                {
+                    continue;
+                }
+                const Surface* s = m_world.SurfaceAt(a.hwnd, a.y, a.x);
+                if (!s || s->icon < 0)
+                {
+                    GoToIcon(a); // on the floor (top of the taskbar): back up onto an icon
+                }
+            }
+            break;
+        }
+
+        case Mission::Ending:
+            if (m_show->Done())
+            {
+                m_show.reset();
+                m_icons.Clear();
+                m_iconTimer = 0.0f; // re-read the real icons straight away
+                m_iconSurfaces.clear();
+                m_frozen.clear();
+                m_mission = Mission::None;
+                m_overlay.SetClickThrough(true);
+                UpdateTrayMenu();
+            }
+            break;
+
+        case Mission::None:
+            break;
+        }
+    }
+
+    void Team::RefreshWorld()
+    {
+        auto iconSurfaces = [this](const DesktopIcons& source)
+        {
+            m_iconSurfaces.clear();
+            const auto& icons = source.Icons();
+            for (size_t i = 0; i < icons.size(); ++i)
+            {
+                Surface s;
+                s.y = icons[i].image.top;
+                s.x0 = icons[i].image.left;
+                s.x1 = icons[i].image.right;
+                s.icon = static_cast<int>(i);
+                m_iconSurfaces.push_back(s);
+            }
+        };
+        if (!m_show)
+        {
+            // Normal mode: live windows, plus the tops of the real desktop
+            // icons wherever no window covers them.
+            iconSurfaces(m_liveIcons);
+            m_world.Refresh(m_overlay.Hwnd(), m_overlay.Origin(), m_scale, nullptr, &m_iconSurfaces);
+            return;
+        }
+        // The frozen scene: windows still standing, plus the desktop icons.
+        m_frozen.clear();
+        for (int i = 0; i < m_show->BuildingCount(); ++i)
+        {
+            if (m_show->IsStanding(i))
+            {
+                m_frozen.push_back({ m_show->BuildingHwnd(i), m_show->BuildingRect(i) });
+            }
+        }
+        iconSurfaces(m_icons);
+        m_world.Refresh(m_overlay.Hwnd(), m_overlay.Origin(), m_scale, &m_frozen, &m_iconSurfaces);
+    }
+
+    const Surface* Team::IconSurface(int icon) const
+    {
+        for (const Surface& s : m_world.Surfaces())
+        {
+            if (s.icon == icon)
+            {
+                return &s;
+            }
+        }
+        return nullptr;
+    }
+
+    bool Team::HeadForIcon(Agent& a, const Surface& standing)
+    {
+        // Close enough to jump straight up onto one?
+        if (TryJump(a, -1, 0.0f, 260.0f * m_scale))
+        {
+            return true;
+        }
+        // Otherwise walk under one of the exposed icons we can get to along this
+        // floor, then hook onto its top corner and climb up.
+        const float sc = m_scale;
+        std::vector<const Surface*> reachable;
+        for (const Surface& s : m_world.Surfaces())
+        {
+            if (s.icon < 0 || s.y > a.y - 40.0f * sc)
+            {
+                continue;
+            }
+            if ((s.x0 - 5.0f * sc >= standing.x0 + 2.0f && s.x0 - 5.0f * sc <= standing.x1 - 2.0f) ||
+                (s.x1 + 5.0f * sc >= standing.x0 + 2.0f && s.x1 + 5.0f * sc <= standing.x1 - 2.0f))
+            {
+                reachable.push_back(&s);
+            }
+        }
+        if (reachable.empty())
+        {
+            return false;
+        }
+        // Any of them: long ropes are climbed faster.
+        const Surface* best = reachable[static_cast<size_t>(Random().Int(0, static_cast<int>(reachable.size()) - 1))];
+        a.seekIcon = best->icon;
+        a.seekTime = 0.0f;
+        return true;
+    }
+
+    bool Team::UpdateIconSeek(Agent& a, float prevX, const Surface& standing)
+    {
+        if (a.seekIcon < 0)
+        {
+            return false;
+        }
+        const float sc = m_scale;
+        const Surface* s = IconSurface(a.seekIcon);
+        if (!s || a.seekTime > 20.0f || s->y > a.y - 40.0f * sc)
+        {
+            a.seekIcon = -1; // covered by a window, gone, or taking too long
+            return false;
+        }
+        // Hang below whichever side of the icon is nearer (and on this floor).
+        const float leftHang = s->x0 - 5.0f * sc;
+        const float rightHang = s->x1 + 5.0f * sc;
+        const bool leftOk = leftHang >= standing.x0 && leftHang <= standing.x1;
+        const bool rightOk = rightHang >= standing.x0 && rightHang <= standing.x1;
+        if (!leftOk && !rightOk)
+        {
+            a.seekIcon = -1;
+            return false;
+        }
+        const bool useLeft = leftOk && (!rightOk || std::fabs(a.x - leftHang) <= std::fabs(a.x - rightHang));
+        const float hang = useLeft ? leftHang : rightHang;
+        if ((prevX - hang) * (a.x - hang) <= 0.0f || std::fabs(a.x - hang) < 1.0f)
+        {
+            const float cornerX = useLeft ? s->x0 : s->x1;
+            const float top = s->y;
+            a.x = hang;
+            StartClimb(a, nullptr, cornerX, top, useLeft ? 1.0f : -1.0f); // absolute anchor on the icon's top corner
+            return true;
+        }
+        a.face = hang > a.x ? 1.0f : -1.0f;
+        return false;
+    }
+
+    void Team::GoToIcon(Agent& a)
+    {
+        // Close enough to jump up onto one?
+        if (TryJump(a, -1, 0.0f, 260.0f * m_scale))
+        {
+            return;
+        }
+        // Otherwise the helicopter winches them up and drops them onto one.
+        std::vector<int> icons;
+        for (const Surface& s : m_world.Surfaces())
+        {
+            if (s.icon >= 0)
+            {
+                icons.push_back(s.icon);
+            }
+        }
+        if (icons.empty())
+        {
+            return;
+        }
+        a.iconTarget = icons[static_cast<size_t>(Random().Int(0, static_cast<int>(icons.size()) - 1))];
+        StartExtract(a);
+    }
+
+    bool Team::TryJump(Agent& a, int fromIcon, float dir, float maxRise)
+    {
+        // Leap to another icon ahead: not too far, not too high.
+        const float sc = m_scale;
+        std::vector<const Surface*> options;
+        for (const Surface& s : m_world.Surfaces())
+        {
+            if (s.icon < 0 || s.icon == fromIcon)
+            {
+                continue;
+            }
+            const float dx = (s.x0 + s.x1) * 0.5f - a.x;
+            const float dy = s.y - a.y;
+            const bool wrongWay = dir != 0.0f && dx * dir < -10.0f * sc; // straight up/down the column is fine
+            if (wrongWay || std::fabs(dx) > 320.0f * sc || dy < -maxRise || dy > 350.0f * sc)
+            {
+                continue;
+            }
+            options.push_back(&s);
+        }
+        if (options.empty())
+        {
+            return false;
+        }
+        const Surface& target = *options[static_cast<size_t>(Random().Int(0, static_cast<int>(options.size()) - 1))];
+        LeapTo(a, (target.x0 + target.x1) * 0.5f, target.y);
+        return true;
+    }
+
+    void Team::LeapTo(Agent& a, float tx, float ty)
+    {
+        const float sc = m_scale;
+        const float g = 1500.0f * sc; // same gravity as falling
+        const float apex = std::min(a.y, ty) - Random().Uniform(30.0f, 60.0f) * sc;
+        const float vy0 = -std::sqrt(2.0f * g * std::max(1.0f, a.y - apex));
+        const float tUp = -vy0 / g;
+        const float tDown = std::sqrt(2.0f * std::max(1.0f, ty - apex) / g);
+        const float vx = (tx - a.x) / (tUp + tDown);
+        if (std::fabs(vx) > 1.0f)
+        {
+            a.face = vx >= 0.0f ? 1.0f : -1.0f;
+        }
+        StartFall(a, vx, vy0);
+        a.jumping = true;
+    }
+
+    bool Team::PlayHop(Agent& a, const Surface& standing)
+    {
+        const float sc = m_scale;
+        const bool onIcon = standing.icon >= 0;
+        struct Option { const Surface* s; float tx; bool climb; };
+        std::vector<Option> options;
+        for (const Surface& s : m_world.Surfaces())
+        {
+            float tx = 0.0f;
+            if (s.icon >= 0)
+            {
+                if (s.icon == standing.icon)
+                {
+                    continue;
+                }
+                tx = (s.x0 + s.x1) * 0.5f;
+            }
+            else if (s.hwnd && onIcon)
+            {
+                // Onto a window: somewhere along its visible top, near where we are.
+                if (s.x1 - s.x0 < 30.0f * sc)
+                {
+                    continue;
+                }
+                tx = Clamp(a.x + Random().Uniform(-120.0f, 120.0f) * sc, s.x0 + 12.0f * sc, s.x1 - 12.0f * sc);
+            }
+            else
+            {
+                continue; // window to window stays with ropes and hooks; never jump to the floor
+            }
+            const float dx = tx - a.x;
+            const float dy = s.y - a.y;
+            if (std::fabs(dx) > 360.0f * sc)
+            {
+                continue;
+            }
+            if (dy > 0.0f && tx >= standing.x0 - 6.0f * sc && tx <= standing.x1 + 6.0f * sc)
+            {
+                continue; // straight down: we'd just land back where we started (rappel instead)
+            }
+            if (dy >= -170.0f * sc && dy <= 450.0f * sc && std::fabs(dx) + std::fabs(dy) > 25.0f * sc)
+            {
+                options.push_back({ &s, tx, false });
+            }
+            else if (onIcon && s.icon >= 0 && dy < -170.0f * sc && dy > -700.0f * sc &&
+                tx >= standing.x0 + 6.0f * sc && tx <= standing.x1 - 6.0f * sc)
+            {
+                // Too high to jump, straight up the column: hook over its top and climb.
+                options.push_back({ &s, tx, true });
+            }
+        }
+        if (options.empty())
+        {
+            return false;
+        }
+        const Option& o = options[static_cast<size_t>(Random().Int(0, static_cast<int>(options.size()) - 1))];
+        if (o.climb)
+        {
+            StartClimb(a, nullptr, o.tx, o.s->y, Random().Sign()); // absolute anchor on the icon's top
+        }
+        else
+        {
+            LeapTo(a, o.tx, o.s->y);
+        }
+        return true;
     }
 }

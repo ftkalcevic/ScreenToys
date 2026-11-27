@@ -5,8 +5,8 @@ D3D11 + DirectComposition swap chain, no external dependencies).
 
 | Project | What it does | How to quit |
 |---|---|---|
-| **Demolition** | Freezes the desktop, then demolishes every window front to back like a building implosion: charges blink along the base, the blast shakes the screen, the window drops into its own footprint floor by floor, debris scatters into a rubble pile and dust rolls out. When it's over the overlay fades back to your real desktop. Optional command line: `Demolition.exe floor` makes the rubble fall to the bottom of the screen instead of piling up at the foot of each window. | Esc, any mouse click, or Ctrl+Alt+Q |
-| **Swat** | A SWAT team drops in from the top of the screen and patrols the tops of your windows. At a window's corner they rappel down its side; at a taller window they throw a grappling hook and climb up; if you move, cover, minimise or close the window they're on, they ride along or fall. Optional command line: number of agents (`Swat.exe 10`, default 6). | Right-click the tray icon > Exit, or Ctrl+Alt+Q |
+| **Demolition** | Freezes the desktop, then demolishes every window front to back like a building implosion: charges blink along the base, the blast shakes the screen, the window drops into its own footprint floor by floor, debris scatters into a rubble pile and dust rolls out. When it's over the overlay fades back to your real desktop. The rubble falls to the bottom of the screen and settles into a low heap. Optional command line: `Demolition.exe window` piles it at the foot of each window instead. | Esc, any mouse click, or Ctrl+Alt+Q |
+| **Swat** | A SWAT team drops in from the top of the screen and patrols the tops of your windows. They also play on the desktop icons wherever no window covers them: grappling up from the taskbar, hopping from icon to icon, climbing up icon columns, and jumping between icons and window tops (the icons stay clickable). At a window's corner they rappel down its side; at a taller window they throw a grappling hook and climb up; if you move, cover, minimise or close the window they're on, they ride along or fall. Optional command line: number of agents (`Swat.exe 10`, default 6). Tray menu **Demolish the windows!** sends the team in: they fast-rope down the front of each window, plant charges, and blow them up front to back (rubble falls to the bottom of the screen). Then they play on the desktop icons, jumping from icon to icon (anyone who ends up on the floor jumps back up or is winched up and dropped onto an icon), until you pick **Restore desktop**. If the desktop icons can't be read, or are hidden, the desktop is restored automatically; Visual Studio's Output window shows `[Swat icons]` lines saying why. | Right-click the tray icon > Exit, or Ctrl+Alt+Q |
 
 Your real windows are never moved or changed. Everything is drawn on a fullscreen, topmost,
 per-pixel-alpha overlay that spans every monitor.
@@ -31,8 +31,10 @@ Common/        shared code, compiled into both projects
   Capture.*      PrintWindow(PW_RENDERFULLCONTENT) window capture, screen grab, WIC image loading
   D2DHelpers.h   offscreen bitmaps, brushes
   Util.h         random numbers, timer, helpers
-Demolition/    Main.cpp, Demolition.h/.cpp
-Swat/          Main.cpp, Swat.h/.cpp
+  AppIcon.h      resource id of each program's icon
+Demolition/    Main.cpp, Demolition.h/.cpp (the demolition engine; Swat compiles it too), Demolition.rc/.ico
+Swat/          Main.cpp, Swat.h/.cpp, DesktopIcons.h/.cpp (reads desktop icons from the shell), Swat.rc/.ico
+Tools/         make_icons.py (Python + Pillow script that draws the two .ico files)
 ```
 
 ## How it works
