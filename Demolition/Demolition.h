@@ -164,9 +164,11 @@ namespace demo
         bool m_done = false;
 
         // Sounds are declared before m_audio so the voices are torn down first.
-        dd::Sound m_beep;     // countdown beep
-        dd::Sound m_bang[3];  // a few explosion variants
-        dd::Sound m_rumble[2]; // collapse rumbles
+        // Each list holds the WAV variants from the Sounds folder, or the
+        // generated sounds if there are no WAVs.
+        std::vector<dd::Sound> m_beeps;   // countdown beep
+        std::vector<dd::Sound> m_bangs;   // explosions
+        std::vector<dd::Sound> m_rumbles; // collapse rumbles
         dd::Audio m_audio;
 
         ComPtr<ID2D1SolidColorBrush> m_brush;

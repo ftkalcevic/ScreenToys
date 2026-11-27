@@ -234,6 +234,19 @@ namespace swat
     {
         m_scale = overlay.DpiScale();
         m_brush = MakeBrush(overlay.Dc(), D2D1::ColorF(D2D1::ColorF::Black));
+
+        // Sound (runs silently if there's no audio device).
+        m_audio.Init();
+        m_clanks = LoadSoundVariants(L"grapple_clank");
+        if (m_clanks.empty())
+        {
+            // No recordings: fall back to the generated clank.
+            const float clankPitch[3] = { 480.0f, 560.0f, 650.0f };
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                m_clanks.push_back(MakeClank(clankPitch[i], 0.4f, 4321u + i * 19u));
+            }
+        }
         ThrowIfFailed(overlay.Factory()->CreateStrokeStyle(
             D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
                 D2D1_LINE_JOIN_ROUND),
@@ -656,6 +669,14 @@ namespace swat
         }
     }
 
+    void Team::PlayClank(float impactSpeed)
+    {
+        // Louder for harder hits; each one a slightly different pitch.
+        const float speed = impactSpeed / m_scale;
+        const float volume = Clamp(speed / 900.0f, 0.08f, 0.7f);
+        m_audio.Play(PickSound(m_clanks), volume, Random().Uniform(0.9f, 1.12f));
+    }
+
     void Team::UpdateThrow(Agent& a, float dt)
     {
         const float sc = m_scale;
@@ -689,11 +710,15 @@ namespace swat
             const bool pastCorner = a.face * (a.hookX - a.anchorX) >= -1.0f;
             if (a.hookVY > 0.0f && a.hookY >= a.anchorY && pastCorner)
             {
-                // Caught on top of the window.
+                // Hit the top of the window: clank, and bounce.
                 a.hookY = a.anchorY;
-                a.hookCatchX = a.hookX - a.anchorX;
-                a.throwPhase = 2;
+                a.hookBounces = 0;
+                a.throwPhase = 4;
                 a.throwT = 0.0f;
+                const float impact = a.hookVY;
+                a.hookVY = -impact * Random().Uniform(0.3f, 0.42f);
+                a.hookVX *= 0.5f;
+                PlayClank(impact);
             }
             else if (a.hookVY > 0.0f && a.hookY > a.anchorY + 40.0f * sc)
             {
@@ -701,6 +726,46 @@ namespace swat
                 ++a.throwMisses;
                 a.throwPhase = 3;
                 a.throwT = 0.0f;
+            }
+            break;
+        }
+
+        case 4: // Bouncing on the window top, a little lower each time.
+        {
+            a.hookVY += g * dt;
+            a.hookX += a.hookVX * dt;
+            a.hookY += a.hookVY * dt;
+            // Don't bounce back off the corner.
+            if (a.face * (a.hookX - a.anchorX) < 2.0f * sc)
+            {
+                a.hookX = a.anchorX + a.face * 2.0f * sc;
+                a.hookVX = 0.0f;
+            }
+            a.ropeLen = std::max(a.ropeLen, Dist(hand, D2D1::Point2F(a.hookX, a.hookY)) * 1.05f);
+            StepRope(a, hand, dt);
+            if (a.hookVY > 0.0f && a.hookY >= a.anchorY)
+            {
+                a.hookY = a.anchorY;
+                const float impact = a.hookVY;
+                ++a.hookBounces;
+                if (impact > 90.0f * sc && a.hookBounces < 4)
+                {
+                    a.hookVY = -impact * Random().Uniform(0.3f, 0.42f);
+                    a.hookVX *= 0.5f;
+                    PlayClank(impact);
+                }
+                else
+                {
+                    // Come to rest; now pull it taut.
+                    if (impact > 30.0f * sc)
+                    {
+                        PlayClank(impact);
+                    }
+                    a.hookVX = a.hookVY = 0.0f;
+                    a.hookCatchX = a.hookX - a.anchorX;
+                    a.throwPhase = 2;
+                    a.throwT = 0.0f;
+                }
             }
             break;
         }
@@ -1114,6 +1179,10 @@ namespace swat
                     p.lean = Lerp(0.15f, 0.05f, t);
                     break;
                 }
+                case 4: // watching it land, arm still out from the throw
+                    p.upper[1] = 1.9f; p.fore[1] = 2.0f;
+                    p.lean = 0.05f;
+                    break;
                 case 2: // both hands on the rope, leaning back to set the hook
                     p.upper[0] = 2.2f; p.fore[0] = 2.5f;
                     p.upper[1] = 2.4f; p.fore[1] = 2.6f;

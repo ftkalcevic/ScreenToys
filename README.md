@@ -5,7 +5,7 @@ D3D11 + DirectComposition swap chain, no external dependencies).
 
 | Project | What it does | How to quit |
 |---|---|---|
-| **Demolition** | Freezes the desktop, then demolishes every window front to back like a building implosion: charges blink along the base, the blast shakes the screen, the window drops into its own footprint floor by floor, debris scatters into a rubble pile and dust rolls out. When it's over the overlay fades back to your real desktop. | Esc, any mouse click, or Ctrl+Alt+Q |
+| **Demolition** | Freezes the desktop, then demolishes every window front to back like a building implosion: charges blink along the base, the blast shakes the screen, the window drops into its own footprint floor by floor, debris scatters into a rubble pile and dust rolls out. When it's over the overlay fades back to your real desktop. Optional command line: `Demolition.exe floor` makes the rubble fall to the bottom of the screen instead of piling up at the foot of each window. | Esc, any mouse click, or Ctrl+Alt+Q |
 | **Swat** | A SWAT team drops in from the top of the screen and patrols the tops of your windows. At a window's corner they rappel down its side; at a taller window they throw a grappling hook and climb up; if you move, cover, minimise or close the window they're on, they ride along or fall. Optional command line: number of agents (`Swat.exe 10`, default 6). | Right-click the tray icon > Exit, or Ctrl+Alt+Q |
 
 Your real windows are never moved or changed. Everything is drawn on a fullscreen, topmost,
@@ -60,6 +60,12 @@ Swat/          Main.cpp, Swat.h/.cpp
 - Plugging in or removing a monitor while Swat runs isn't handled. Restart it.
 - Possible upgrade: switch Demolition's capture to `Windows.Graphics.Capture` (C++/WinRT) for better results with
   modern apps.
+
+## Sounds
+
+Both programs play sound effects through XAudio2 (`Common/Audio.*`). Drop recordings into the
+`Sounds` folder at the solution root and each build copies them next to the exe. Expected file names
+and formats are in `Sounds/README.txt`. Any sound without a file falls back to one generated in code.
 
 ## Tweaking
 

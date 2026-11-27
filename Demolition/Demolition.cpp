@@ -119,14 +119,28 @@ namespace demo
 
         // Sound. If there's no audio device the show just runs silently.
         m_audio.Init();
-        m_beep = MakeTone(2200.0f, 0.06f, 0.7f);
-        for (unsigned i = 0; i < 3; ++i)
+        // Real recordings from the Sounds folder next to the exe if present
+        // (see README), otherwise the sounds generated in code.
+        m_beeps = LoadSoundVariants(L"countdown_beep");
+        if (m_beeps.empty())
         {
-            m_bang[i] = MakeExplosion(0.9f, 1234u + i * 77u);
+            m_beeps.push_back(MakeTone(2200.0f, 0.06f, 0.7f));
         }
-        for (unsigned i = 0; i < 2; ++i)
+        m_bangs = LoadSoundVariants(L"explosion");
+        if (m_bangs.empty())
         {
-            m_rumble[i] = MakeRumble(4.5f, 1.8f, 999u + i * 31u);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                m_bangs.push_back(MakeExplosion(0.9f, 1234u + i * 77u));
+            }
+        }
+        m_rumbles = LoadSoundVariants(L"collapse_rumble");
+        if (m_rumbles.empty())
+        {
+            for (unsigned i = 0; i < 2; ++i)
+            {
+                m_rumbles.push_back(MakeRumble(4.5f, 1.8f, 999u + i * 31u));
+            }
         }
 
         for (const MonitorInfo& m : GetMonitors())
@@ -289,7 +303,7 @@ namespace demo
             m_pending.push_back(pc);
             // Turn each bang down when there are lots of charges so the mix doesn't clip.
             const float volume = Clamp(1.2f / std::sqrt(static_cast<float>(std::max(1, count))), 0.25f, 0.7f);
-            m_audio.Play(m_bang[Random().Int(0, 2)], volume, Random().Uniform(0.85f, 1.15f), pc.delay);
+            m_audio.Play(PickSound(m_bangs), volume, Random().Uniform(0.85f, 1.15f), pc.delay);
         }
         // Don't start dropping until the last charge has gone off.
         b.hangTime = kHangTime + std::max(0, count - 1) * kChargeGap;
@@ -422,7 +436,7 @@ namespace demo
             const bool on = ChargeLedOn(b.stateTime);
             if (on && !b.ledOn)
             {
-                m_audio.Play(m_beep, 0.5f, b.stateTime > kChargeTime * 0.7f ? 1.12f : 1.0f);
+                m_audio.Play(m_beeps.front(), 0.5f, b.stateTime > kChargeTime * 0.7f ? 1.12f : 1.0f);
             }
             b.ledOn = on;
             if (b.stateTime >= kChargeTime)
@@ -447,7 +461,7 @@ namespace demo
                 const float pitch = Clamp(1.25f - bh / (1600.0f * m_scale), 0.7f, 1.15f) * Random().Uniform(0.95f, 1.05f);
                 const float area = b.W() * bh / (m_scale * m_scale);
                 const float volume = Clamp(0.35f + area / 2.0e6f, 0.35f, 0.9f);
-                m_audio.Play(m_rumble[Random().Int(0, 1)], volume, pitch);
+                m_audio.Play(PickSound(m_rumbles), volume, pitch);
             }
             const float h = b.H();
             b.fallVel += b.gravity * dt;

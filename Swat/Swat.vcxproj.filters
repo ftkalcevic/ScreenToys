@@ -27,6 +27,9 @@
     <ClCompile Include="..\Common\Capture.cpp">
       <Filter>Common</Filter>
     </ClCompile>
+    <ClCompile Include="..\Common\Audio.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Swat.h">
@@ -45,6 +48,9 @@
       <Filter>Common</Filter>
     </ClInclude>
     <ClInclude Include="..\Common\D2DHelpers.h">
+      <Filter>Common</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Common\Audio.h">
       <Filter>Common</Filter>
     </ClInclude>
   </ItemGroup>

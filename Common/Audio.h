@@ -34,6 +34,24 @@ namespace dd
     // with crunching debris, holding for 'sustain' seconds then dying away.
     Sound MakeRumble(float seconds, float sustain, unsigned seed, float volume = 0.9f);
 
+    // A metallic clank: a handful of inharmonic ringing partials (like struck
+    // steel) over a short noise click. 'base' sets the pitch.
+    Sound MakeClank(float base, float seconds, unsigned seed, float volume = 0.9f);
+
+    // Loads a .wav file (PCM 8/16/24/32-bit or 32-bit float, any channel count
+    // and sample rate) and converts it to the mono 44.1 kHz format used here.
+    bool LoadWav(const std::wstring& path, Sound& out);
+
+    // Folder "Sounds" next to the running exe (with a trailing backslash).
+    std::wstring SoundsFolder();
+
+    // Loads Sounds\<name>.wav, then <name>2.wav, <name>3.wav ... up to 9 as
+    // extra variants. Returns an empty list if there are none.
+    std::vector<Sound> LoadSoundVariants(const std::wstring& name);
+
+    // Picks one of a list of sound variants at random (the list must not be empty).
+    const Sound& PickSound(const std::vector<Sound>& sounds);
+
     class Audio
     {
     public:

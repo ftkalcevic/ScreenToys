@@ -6,6 +6,7 @@
 #include "../Common/Overlay.h"
 #include "../Common/WindowEnum.h"
 #include "../Common/D2DHelpers.h"
+#include "../Common/Audio.h"
 
 namespace swat
 {
@@ -91,7 +92,8 @@ namespace swat
 
         // Grappling hook throw (State::Throw).
         static constexpr int kRopePoints = 18;
-        int throwPhase = 0;             // 0 wind-up, 1 hook in flight, 2 pulling taut, 3 reeling in a miss
+        int throwPhase = 0;             // 0 wind-up, 1 hook in flight, 2 pulling taut, 3 reeling in a miss, 4 bouncing on landing
+        int hookBounces = 0;
         float throwT = 0;               // time in the current throw phase
         int throwMisses = 0;
         float hookX = 0, hookY = 0;     // hook position (overlay coords)
@@ -123,6 +125,7 @@ namespace swat
         bool PickClimbTarget(Agent& a, const Surface& standing);
         bool UpdateSeek(Agent& a, float prevX, const Surface& standing);
         void UpdateThrow(Agent& a, float dt);
+        void PlayClank(float impactSpeed);
         void LaunchHook(Agent& a);
         void StepRope(Agent& a, D2D1_POINT_2F hand, float dt);
         D2D1_POINT_2F NearHand(const Agent& a) const;
@@ -140,5 +143,9 @@ namespace swat
 
         ComPtr<ID2D1SolidColorBrush> m_brush;
         ComPtr<ID2D1StrokeStyle> m_round;
+
+        // Sounds are declared before m_audio so the voices are torn down first.
+        std::vector<dd::Sound> m_clanks; // WAVs from the Sounds folder, or generated
+        dd::Audio m_audio;
     };
 }
