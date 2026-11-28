@@ -169,6 +169,33 @@ namespace army
         {
             m_vehicles.push_back(std::make_unique<Tank>(*this));
         }
+
+        // Several sent in at once: line them up one behind another off the
+        // screen instead of all on the same spot.
+        Vehicle& v = *m_vehicles.back();
+        for (int pass = 0; pass < 12; ++pass)
+        {
+            bool moved = false;
+            for (size_t i = 0; i + 1 < m_vehicles.size(); ++i)
+            {
+                const Vehicle& o = *m_vehicles[i];
+                if (o.Dir() != v.Dir() || o.Lane() != v.Lane())
+                {
+                    continue;
+                }
+                const float span = o.HalfLength() + v.HalfLength() + 30.0f * m_scale;
+                const float ahead = (o.X() - v.X()) * v.Dir(); // > 0: o is in front
+                if (ahead > -span && ahead < span)
+                {
+                    v.ShiftBack(span + ahead);
+                    moved = true;
+                }
+            }
+            if (!moved)
+            {
+                break;
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -194,12 +221,28 @@ namespace army
         return -1;
     }
 
-    bool Army::LaneClear(const Vehicle& v, int lane) const
+    float Army::NearestIcbmStop(float x, float dir) const
+    {
+        float best = 1.0e9f;
+        for (const auto& v : m_vehicles)
+        {
+            if (const Icbm* icbm = dynamic_cast<const Icbm*>(v.get()))
+            {
+                if (icbm->Dir() == dir)
+                {
+                    best = std::min(best, std::fabs(icbm->StopX() - x));
+                }
+            }
+        }
+        return best;
+    }
+
+    bool Army::LaneClear(const Vehicle& v, int lane, bool ignoreOncoming) const
     {
         const float sc = m_scale;
         for (const auto& o : m_vehicles)
         {
-            if (o.get() == &v || o->Lane() != lane || o->Gone())
+            if (o.get() == &v || o->Lane() != lane || o->Gone() || (ignoreOncoming && o->Dir() != v.Dir()))
             {
                 continue;
             }

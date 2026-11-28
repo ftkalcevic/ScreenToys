@@ -151,7 +151,7 @@ namespace army
             break;
         }
 
-        m_v = KeepDistance(m_v); // don't drive into the one ahead
+        m_v = KeepDistance(m_v, dt); // don't drive into the one ahead
         m_x += m_dir * m_v * dt;
         m_tread += m_v * dt;
         FollowGround(dt, kHalfLength * sc);

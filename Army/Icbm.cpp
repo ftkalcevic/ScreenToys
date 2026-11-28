@@ -100,9 +100,28 @@ namespace army
         m_v = m_speed;
         // Firing spot: just onto the screen (5-20% of the way in); it turns
         // round and goes back the way it came after firing.
-        const float w = army.Width();
-        const float into = std::max(Random().Uniform(0.05f, 0.2f) * w, kHalfLength * 1.3f * sc);
-        m_stopX = m_dir > 0.0f ? into : w - into;
+        // Measured on the monitor it comes in on. Each picks its own spot,
+        // clear of any other launcher's (spreading further in if it must).
+        const D2D1_RECT_F mon = army.MonitorAt(m_dir > 0.0f ? 0.0f : army.Width() - 1.0f);
+        const float monW = mon.right - mon.left;
+        const float spacing = kHalfLength * 2.0f * sc + 40.0f * sc;
+        float bestGap = -1.0f;
+        for (int tries = 0; tries < 24; ++tries)
+        {
+            const float hi = tries < 12 ? 0.2f : 0.45f; // widen the range if it's crowded
+            const float into = std::max(Random().Uniform(0.05f, hi) * monW, kHalfLength * 1.3f * sc);
+            const float x = m_dir > 0.0f ? mon.left + into : mon.right - into;
+            const float gap = army.NearestIcbmStop(x, m_dir);
+            if (gap > bestGap)
+            {
+                bestGap = gap;
+                m_stopX = x;
+            }
+            if (gap >= spacing)
+            {
+                break;
+            }
+        }
     }
 
     Matrix3x2F Icbm::HullTransform() const
@@ -214,7 +233,7 @@ namespace army
             break;
         }
 
-        m_v = KeepDistance(m_v); // don't drive into the one ahead
+        m_v = KeepDistance(m_v, dt); // don't drive into the one ahead
         m_x += m_dir * m_v * dt;
         m_tread += m_v * dt;
         FollowGround(dt, kHalfLength * sc);

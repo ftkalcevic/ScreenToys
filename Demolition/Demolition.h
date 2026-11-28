@@ -83,8 +83,11 @@ namespace demo
         // already blown in it; -1 if it's open desktop there.
         int HitTest(float x, float y) const;
         // An explosion at (x, y). With building >= 0 it also blows a ragged
-        // hole in that window: the chunks crumble away and fall to the floor,
-        // and a window that's been shot to pieces collapses.
+        // hole in that window: the chunks crumble away and fall to the floor.
+        // Holes side by side (3 in a row across, or 4 stacked) cut through the
+        // window and that vertical slice of it collapses; the rest stays up
+        // until most of it is gone. (A slice becomes a building of its own, so
+        // BuildingCount grows; existing indices don't change.)
         void Blast(float x, float y, float radius, int building);
         void Collapse(int i);         // bring a standing window down now (no countdown)
         float GroundY(float x) const; // top of the rubble on the floor under x
@@ -117,6 +120,7 @@ namespace demo
             struct Crater { float x, y, r; };
             std::vector<Crater> craters; // holes blown in it (overlay coordinates)
             float damage = 0.0f;         // share of its area blown away (roughly)
+            std::vector<std::pair<float, float>> gaps; // x ranges (overlay) whose slice has collapsed
             int hits = 0;
             float pileX0 = 0.0f;
             float pileBin = 6.0f;
@@ -179,6 +183,12 @@ namespace demo
         float MaxFloorPile() const;
         float FloorAt(float x) const; // top of the taskbar / bottom of the work area
 
+        // Partial collapse (see Blast).
+        void TryCollapseSlice(int index, float x, float y, float craterR);
+        void SliceOff(int index, float x0, float x1);
+        static bool InGap(const Building& b, float x);
+        static float GapWidth(const Building& b, float extra0 = 0.0f, float extra1 = 0.0f);
+
         void DrawBuilding(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake);
         void DrawCharges(ID2D1DeviceContext* dc, const Building& b, const D2D1::Matrix3x2F& shake, bool armed);
         void DrawDebris(ID2D1DeviceContext* dc, const Debris& d, const D2D1::Matrix3x2F& world);
@@ -194,6 +204,7 @@ namespace demo
         std::vector<D2D1_RECT_F> m_taskbars;
         std::vector<D2D1_RECT_F> m_monitors;
         std::vector<D2D1_RECT_F> m_workAreas;
+        std::vector<int> m_order; // building indices front to back (slices sit where their window was)
         ShowOptions m_options;
         std::vector<float> m_floorPile; // rubble height across the screen (floor mode)
         float m_floorBin = 6.0f;

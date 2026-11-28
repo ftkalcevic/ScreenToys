@@ -57,6 +57,7 @@ namespace army
         // to overtake, then back in.
         int Lane() const { return m_lane; }
         float LaneDepth() const { return m_laneT; } // 0..1, moving between lanes
+        void ShiftBack(float d) { m_x -= m_dir * d; } // further back off the screen (spawning)
 
     protected:
         // Floor level under x (the bottom of the screen; vehicles drive through
@@ -65,7 +66,7 @@ namespace army
         bool NearFarEdge(float distance) const; // within 'distance' of the side it's heading for
         // Overtaking and spacing: changes lane to get past a slower or stopped
         // vehicle ahead when the other lane is free, otherwise slows behind it.
-        float KeepDistance(float speed);
+        float KeepDistance(float speed, float dt);
         void InitLane(); // home lane for the current direction
 
         Army& m_army;
@@ -76,6 +77,7 @@ namespace army
         float m_half = 40.0f; // half its length, scaled
         int m_lane = 0, m_home = 0;
         float m_laneT = 0.0f;
+        float m_waiting = 0.0f; // time held up behind someone
         bool m_gone = false;
     };
 
@@ -178,6 +180,9 @@ namespace army
         float m_elevation = 0.0f;   // cradle angle (radians): 0 lying flat, pi/2 upright
         float m_jacks = 0.0f;       // 0 up, 1 down on the ground
         bool m_loaded = true;       // missile still aboard
+
+    public:
+        float StopX() const { return m_stopX; }
     };
 
     // ------------------------------------------------------------------
@@ -216,7 +221,11 @@ namespace army
         // the same way (bumper to bumper), or a large number.
         float ClearanceAhead(const Vehicle& v, int lane) const;
         // Room in 'lane' for v to pull in beside where it is now.
-        bool LaneClear(const Vehicle& v, int lane) const;
+        // ignoreOncoming: only same-direction traffic counts (after waiting a while).
+        bool LaneClear(const Vehicle& v, int lane, bool ignoreOncoming = false) const;
+        // Distance from x to the nearest firing spot another ICBM launcher
+        // coming in the same way has picked (large if none).
+        float NearestIcbmStop(float x, float dir) const;
         // Launch velocity for a shell from 'from' to land on 'to' at 'speed'.
         D2D1_POINT_2F LaunchVelocity(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed) const;
         void FireShell(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed, float blastRadius);

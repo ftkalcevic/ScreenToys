@@ -222,6 +222,11 @@ namespace demo
             m_buildings.push_back(std::move(b));
         }
 
+        for (int i = 0; i < static_cast<int>(m_buildings.size()); ++i)
+        {
+            m_order.push_back(i);
+        }
+
         m_background = CreateTargetBitmap(dc, overlay.Width(), overlay.Height());
         m_rubble = CreateTargetBitmap(dc, overlay.Width(), overlay.Height());
         DrawIntoBitmap(dc, m_rubble.Get(), true, [] {});
@@ -998,14 +1003,14 @@ namespace demo
 
     int DemolitionShow::HitTest(float x, float y) const
     {
-        for (size_t i = 0; i < m_buildings.size(); ++i) // front to back
+        for (const int i : m_order) // front to back
         {
-            const Building& b = m_buildings[i];
+            const Building& b = m_buildings[static_cast<size_t>(i)];
             if (b.state != Building::State::Standing && b.state != Building::State::Charging)
             {
                 continue;
             }
-            if (x < b.rect.left || x >= b.rect.right || y < b.rect.top || y >= b.rect.bottom)
+            if (x < b.rect.left || x >= b.rect.right || y < b.rect.top || y >= b.rect.bottom || InGap(b, x))
             {
                 continue;
             }
@@ -1207,11 +1212,184 @@ namespace demo
         b.damage += kPi * radius * radius / std::max(1.0f, b.W() * b.H());
         ++b.hits;
 
-        // Shot to pieces: down it comes.
-        if (b.hits >= 3 && b.damage > 0.06f)
+        // Holes side by side cut through it: that slice comes down. (This can
+        // add a building, so 'b' isn't used after it.)
+        TryCollapseSlice(building, x, y, radius * 0.8f);
+
+        // Most of it gone: down comes the rest.
+        Building& left = m_buildings[static_cast<size_t>(building)];
+        if (IsStanding(building) && (GapWidth(left) > left.W() * 0.75f || left.damage > 0.45f))
         {
             Detonate(building);
         }
+    }
+
+    bool DemolitionShow::InGap(const Building& b, float x)
+    {
+        for (const auto& g : b.gaps)
+        {
+            if (x >= g.first && x < g.second)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    float DemolitionShow::GapWidth(const Building& b, float extra0, float extra1)
+    {
+        // Total width of the collapsed slices (merged), optionally with one more.
+        std::vector<std::pair<float, float>> gaps = b.gaps;
+        if (extra1 > extra0)
+        {
+            gaps.push_back({ extra0, extra1 });
+        }
+        std::sort(gaps.begin(), gaps.end());
+        float total = 0.0f, end = -1.0e9f;
+        for (const auto& g : gaps)
+        {
+            const float a = std::max(g.first, std::max(end, b.rect.left));
+            const float e = std::min(g.second, b.rect.right);
+            if (e > a)
+            {
+                total += e - a;
+            }
+            end = std::max(end, g.second);
+        }
+        return total;
+    }
+
+    void DemolitionShow::TryCollapseSlice(int index, float x, float y, float craterR)
+    {
+        const Building& b = m_buildings[static_cast<size_t>(index)];
+        // Three holes in a row across the window, or four stacked in a column.
+        float rowX0 = 1.0e9f, rowX1 = -1.0e9f, colX0 = 1.0e9f, colX1 = -1.0e9f;
+        int row = 0, column = 0;
+        for (const Building::Crater& c : b.craters)
+        {
+            if (InGap(b, c.x))
+            {
+                continue;
+            }
+            const float reach = craterR + c.r;
+            if (std::fabs(c.y - y) < reach * 0.9f && std::fabs(c.x - x) < reach * 2.2f)
+            {
+                ++row;
+                rowX0 = std::min(rowX0, c.x - c.r);
+                rowX1 = std::max(rowX1, c.x + c.r);
+            }
+            if (std::fabs(c.x - x) < reach * 0.6f)
+            {
+                ++column;
+                colX0 = std::min(colX0, c.x - c.r);
+                colX1 = std::max(colX1, c.x + c.r);
+            }
+        }
+        if (row >= 3)
+        {
+            SliceOff(index, rowX0, rowX1);
+        }
+        else if (column >= 4)
+        {
+            SliceOff(index, colX0, colX1);
+        }
+    }
+
+    void DemolitionShow::SliceOff(int index, float x0, float x1)
+    {
+        const float sc = m_scale;
+        ID2D1DeviceContext* dc = m_overlay.Dc();
+        Building& src = m_buildings[static_cast<size_t>(index)];
+        if (!src.canvas)
+        {
+            return;
+        }
+        // Don't leave thin slivers standing: take them with the slice.
+        const float sliver = 36.0f * sc;
+        x0 = std::max(x0, src.rect.left);
+        x1 = std::min(x1, src.rect.right);
+        if (x0 - src.rect.left < sliver)
+        {
+            x0 = src.rect.left;
+        }
+        if (src.rect.right - x1 < sliver)
+        {
+            x1 = src.rect.right;
+        }
+        for (const auto& g : src.gaps)
+        {
+            if (g.second <= x0 && x0 - g.second < sliver)
+            {
+                x0 = std::min(x0, g.second);
+            }
+            if (g.first >= x1 && g.first - x1 < sliver)
+            {
+                x1 = std::max(x1, g.first);
+            }
+        }
+        if (x1 - x0 < 8.0f * sc)
+        {
+            return;
+        }
+        // Hardly anything would be left: the whole window goes.
+        if (GapWidth(src, x0, x1) > src.W() * 0.75f)
+        {
+            Detonate(index);
+            return;
+        }
+
+        // The slice's pixels become a building of their own, which collapses.
+        const D2D1_SIZE_U px = src.canvas->GetPixelSize();
+        const float kx = px.width / std::max(1.0f, src.W());
+        const UINT32 u0 = static_cast<UINT32>(Clamp((x0 - src.rect.left) * kx, 0.0f, static_cast<float>(px.width)));
+        const UINT32 u1 = static_cast<UINT32>(Clamp((x1 - src.rect.left) * kx, 0.0f, static_cast<float>(px.width)));
+        if (u1 <= u0 + 1 || px.height < 2)
+        {
+            return;
+        }
+        ComPtr<ID2D1Bitmap1> pixels;
+        const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+        const D2D1_RECT_U from = D2D1::RectU(u0, 0, u1, px.height);
+        const D2D1_POINT_2U zero = D2D1::Point2U(0, 0);
+        if (FAILED(dc->CreateBitmap(D2D1::SizeU(u1 - u0, px.height), nullptr, 0, &props, &pixels)) ||
+            FAILED(pixels->CopyFromBitmap(&zero, src.canvas.Get(), &from)))
+        {
+            return;
+        }
+        m_keepAlive.push_back(pixels);
+
+        Building slice;
+        slice.rect = D2D1::RectF(src.rect.left + u0 / kx, src.rect.top, src.rect.left + u1 / kx, src.rect.bottom);
+        slice.hwnd = src.hwnd;
+        slice.bitmap = pixels;
+        slice.rowH = src.rowH;
+        slice.rows = src.rows;
+        slice.gravity = src.gravity;
+        slice.tiltMax = Random().Uniform(1.0f, 4.0f) * Random().Sign();
+        const float margin = slice.W() * 0.25f + 40.0f * sc;
+        slice.pileX0 = slice.rect.left - margin;
+        slice.pileBin = src.pileBin;
+        slice.pile.assign(static_cast<size_t>((slice.W() + 2 * margin) / slice.pileBin) + 1, 0.0f);
+
+        // Blank the slice out of the window that's left standing.
+        DrawIntoBitmap(dc, src.canvas.Get(), false, [&]
+        {
+            dc->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(u0), 0.0f, static_cast<float>(u1), static_cast<float>(px.height)),
+                D2D1_ANTIALIAS_MODE_ALIASED);
+            dc->Clear(D2D1::ColorF(0, 0, 0, 0));
+            dc->PopAxisAlignedClip();
+        });
+        src.gaps.push_back({ slice.rect.left, slice.rect.right });
+        src.craters.erase(std::remove_if(src.craters.begin(), src.craters.end(),
+            [&](const Building::Crater& c) { return c.x >= slice.rect.left && c.x < slice.rect.right; }), src.craters.end());
+
+        // Add it just in front of what's left of its window ('src' is invalid after this).
+        const int k = static_cast<int>(m_buildings.size());
+        m_buildings.push_back(std::move(slice));
+        auto pos = std::find(m_order.begin(), m_order.end(), index);
+        m_order.insert(pos, k);
+        Detonate(k);
     }
 
     bool DemolitionShow::IsStanding(int i) const
@@ -1308,9 +1486,9 @@ namespace demo
         }
 
         // Back-to-front.
-        for (int i = static_cast<int>(m_buildings.size()) - 1; i >= 0; --i)
+        for (auto it = m_order.rbegin(); it != m_order.rend(); ++it)
         {
-            DrawBuilding(dc, m_buildings[i], shake);
+            DrawBuilding(dc, m_buildings[static_cast<size_t>(*it)], shake);
         }
 
         dc->SetTransform(shake);

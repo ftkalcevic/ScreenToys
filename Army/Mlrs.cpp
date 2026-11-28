@@ -43,10 +43,11 @@ namespace army
         m_speed = Random().Uniform(50.0f, 65.0f) * sc;
         m_v = m_speed;
         m_podFace = m_dir;
-        // First firing spot: somewhere in the first half of the screen.
-        const float w = army.Width();
-        const float into = Random().Uniform(0.15f, 0.45f) * w;
-        m_stopX = m_dir > 0.0f ? into : w - into;
+        // Long range: it stops to fire soon after it comes onto the screen
+        // (5-15% into the monitor it enters on).
+        const D2D1_RECT_F mon = army.MonitorAt(m_dir > 0.0f ? 0.0f : army.Width() - 1.0f);
+        const float into = std::max(Random().Uniform(0.05f, 0.15f) * (mon.right - mon.left), kHalfLength * 1.4f * sc);
+        m_stopX = m_dir > 0.0f ? mon.left + into : mon.right - into;
     }
 
     void Mlrs::PickStop()
@@ -227,7 +228,7 @@ namespace army
             break;
         }
 
-        m_v = KeepDistance(m_v); // don't drive into the one ahead
+        m_v = KeepDistance(m_v, dt); // don't drive into the one ahead
         m_x += m_dir * m_v * dt;
         m_tread += m_v * dt;
         FollowGround(dt, kHalfLength * sc);

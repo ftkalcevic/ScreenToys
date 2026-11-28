@@ -95,13 +95,16 @@ namespace army
         m_laneT = static_cast<float>(m_lane);
     }
 
-    float Vehicle::KeepDistance(float speed)
+    float Vehicle::KeepDistance(float speed, float dt)
     {
         const float sc = m_army.Scale();
         if (speed > 0.0f)
         {
             // Catching up with someone in this lane: pull out and overtake.
-            if (m_army.ClearanceAhead(*this, m_lane) < 70.0f * sc && m_army.LaneClear(*this, 1 - m_lane))
+            // After waiting a couple of seconds, oncoming traffic doesn't stop
+            // it (they pass through each other, as before there were lanes).
+            const bool impatient = m_waiting > 2.0f;
+            if (m_army.ClearanceAhead(*this, m_lane) < 70.0f * sc && m_army.LaneClear(*this, 1 - m_lane, impatient))
             {
                 m_lane = 1 - m_lane;
             }
@@ -112,7 +115,9 @@ namespace army
             }
         }
         const float gap = m_army.ClearanceAhead(*this, m_lane) - 18.0f * sc;
-        return Clamp(std::min(speed, gap * 2.0f), 0.0f, speed);
+        const float allowed = Clamp(std::min(speed, gap * 2.0f), 0.0f, speed);
+        m_waiting = (allowed < speed * 0.5f) ? m_waiting + dt : 0.0f;
+        return allowed;
     }
 
     bool Vehicle::NearFarEdge(float distance) const
