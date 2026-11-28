@@ -1,6 +1,6 @@
-# Dancing Desktop 2
+# Desktop Toys
 
-Two animated Windows desktop toys in one Visual Studio solution (C++17, Direct2D on a
+Three animated Windows desktop toys in one Visual Studio solution (C++17, Direct2D on a
 D3D11 + DirectComposition swap chain, no external dependencies).
 
 | Project | What it does | How to quit |
@@ -14,7 +14,7 @@ per-pixel-alpha overlay that spans every monitor.
 
 ## Building
 
-1. Open `DancingDesktop2.sln` in Visual Studio 2022 (or later) with the **Desktop development with C++** workload.
+1. Open `DesktopToys.sln` in Visual Studio 2022 (or later) with the **Desktop development with C++** workload.
 2. Pick `x64` and `Debug` or `Release`, then Build Solution.
 3. The exes land in `bin\x64\<Configuration>\`.
 
@@ -25,8 +25,8 @@ VS 2026 and don't have v143 installed, right-click the solution > **Retarget sol
 ## Layout
 
 ```
-DancingDesktop2.sln
-Common/        shared code, compiled into both projects
+DesktopToys.sln
+Common/        shared code, compiled into all the projects
   Overlay.*      fullscreen click-through overlay window + D3D11/D2D/DirectComposition setup, tray icon, Ctrl+Alt+Q hotkey
   WindowEnum.*   lists visible top-level windows front-to-back (skips cloaked, tool and transparent windows)
   Capture.*      PrintWindow(PW_RENDERFULLCONTENT) window capture, screen grab, WIC image loading

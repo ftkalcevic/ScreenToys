@@ -15,7 +15,7 @@ namespace dd
 {
     struct OverlayOptions
     {
-        const wchar_t* title = L"Dancing Desktop";
+        const wchar_t* title = L"Desktop Toys";
         // true:  mouse clicks pass straight through to the windows underneath.
         // false: the overlay takes the mouse; any click or Esc asks to quit.
         bool clickThrough = true;

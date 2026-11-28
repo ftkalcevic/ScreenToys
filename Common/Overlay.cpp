@@ -16,7 +16,7 @@ namespace dd
 {
     namespace
     {
-        const wchar_t* kClassName = L"DancingDesktopOverlayWindow";
+        const wchar_t* kClassName = L"DesktopToysOverlayWindow";
 
         // The program's own icon (IDI_APPICON in its .rc file) at the given
         // size, picked from the sizes in the .ico. Falls back to the stock icon.

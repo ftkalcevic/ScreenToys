@@ -50,7 +50,7 @@ namespace dd
 
             // The desktop itself and shell plumbing are never "buildings".
             if (ClassIs(cls, L"Progman") || ClassIs(cls, L"WorkerW") ||
-                ClassIs(cls, L"DancingDesktopOverlayWindow") ||
+                ClassIs(cls, L"DesktopToysOverlayWindow") ||
                 ClassIs(cls, L"Windows.UI.Core.CoreWindow"))
             {
                 return TRUE;

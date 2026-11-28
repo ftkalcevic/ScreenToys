@@ -1,4 +1,4 @@
-// Util.h - small helpers shared by the Dancing Desktop programs.
+// Util.h - small helpers shared by the Desktop Toys programs.
 #pragma once
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -99,6 +99,6 @@ namespace dd
 
     inline void ShowError(const char* msg)
     {
-        MessageBoxA(nullptr, msg, "Dancing Desktop", MB_OK | MB_ICONERROR);
+        MessageBoxA(nullptr, msg, "Desktop Toys", MB_OK | MB_ICONERROR);
     }
 }
