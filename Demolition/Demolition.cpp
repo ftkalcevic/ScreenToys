@@ -163,6 +163,28 @@ namespace demo
         {
             m_taskbars.push_back(ToRectF(r, origin));
         }
+        // The floor on each monitor is the top of a taskbar along its bottom
+        // edge, or the bottom of the screen if it has none. (The work area can
+        // keep space back for other reasons, which left rubble floating on a
+        // screen without a taskbar.)
+        for (size_t m = 0; m < m_monitors.size() && m < m_workAreas.size(); ++m)
+        {
+            const D2D1_RECT_F& mon = m_monitors[m];
+            float floorY = mon.bottom;
+            for (const D2D1_RECT_F& t : m_taskbars)
+            {
+                const bool across = t.left < mon.right - 1.0f && t.right > mon.left + 1.0f;
+                const bool alongBottom = t.bottom >= mon.bottom - 2.0f && t.bottom <= mon.bottom + 2.0f &&
+                    t.top > mon.top + (mon.bottom - mon.top) * 0.5f;
+                if (across && alongBottom && (t.right - t.left) > (mon.right - mon.left) * 0.5f)
+                {
+                    floorY = std::min(floorY, t.top);
+                }
+            }
+            m_workAreas[m].left = mon.left; // whole width, even beside a side taskbar
+            m_workAreas[m].right = mon.right;
+            m_workAreas[m].bottom = floorY;
+        }
 
         // Wallpaper (used behind windows once they're gone).
         wchar_t path[MAX_PATH] = {};

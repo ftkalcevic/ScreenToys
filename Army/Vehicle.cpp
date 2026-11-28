@@ -98,7 +98,7 @@ namespace army
     float Vehicle::KeepDistance(float speed)
     {
         const float sc = m_army.Scale();
-        if (speed > 1.0f * sc)
+        if (speed > 0.0f)
         {
             // Catching up with someone in this lane: pull out and overtake.
             if (m_army.ClearanceAhead(*this, m_lane) < 70.0f * sc && m_army.LaneClear(*this, 1 - m_lane))

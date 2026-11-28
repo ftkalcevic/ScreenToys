@@ -108,8 +108,17 @@ namespace army
             m_v = std::max(0.0f, m_v - 120.0f * sc * dt); // roll to a stop
             // Swing the turret round to face the target, then lay the gun on
             // the angle the shell has to leave at to land on it.
+            if (m_stateTime > 5.0f)
+            {
+                m_state = State::Drive; // couldn't line up: carry on
+                m_nextShot = 1.0f;
+                break;
+            }
             const D2D1_POINT_2F pivot = Pivot();
-            const float face = m_target.x >= pivot.x ? 1.0f : -1.0f;
+            // Which way to face is decided from the hull's centre, not the gun's
+            // pivot: the pivot jumps when the turret turns, and a target nearly
+            // overhead used to make the turret swing back and forth for ever.
+            const float face = m_target.x >= m_x ? 1.0f : -1.0f;
             if (face != m_turretFace)
             {
                 // Lower the gun, then turn.
@@ -128,11 +137,6 @@ namespace army
             if (std::fabs(want - m_elevation) < 0.01f && m_v < 3.0f * sc)
             {
                 Fire();
-            }
-            else if (m_stateTime > 5.0f)
-            {
-                m_state = State::Drive; // couldn't line up: carry on
-                m_nextShot = 1.0f;
             }
             break;
         }

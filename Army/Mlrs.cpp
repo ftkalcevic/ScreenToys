@@ -128,6 +128,12 @@ namespace army
         case State::Raise:
         {
             m_v = std::max(0.0f, m_v - 110.0f * sc * dt);
+            if (m_stateTime > 8.0f)
+            {
+                m_state = State::Lower; // couldn't line up
+                m_stateTime = 0.0f;
+                break;
+            }
             const float face = m_target.x >= m_x ? 1.0f : -1.0f;
             if (face != m_podFace)
             {

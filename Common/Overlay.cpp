@@ -376,6 +376,16 @@ namespace dd
             }
             return 0;
 
+        case WM_RBUTTONUP:
+        case WM_CONTEXTMENU:
+            // A full-screen overlay that takes clicks covers the taskbar, so the
+            // tray icon can't be reached: offer the same menu on a right-click.
+            if (!m_options.clickThrough && !m_options.clickQuits && m_options.trayIcon)
+            {
+                ShowTrayMenu();
+            }
+            return 0;
+
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN:
