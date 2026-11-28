@@ -46,6 +46,9 @@ namespace army
         // How far up it can hit, as a share of the monitor's height above
         // the ground: tank 0.5, MLRS 0.75, ICBM 1.0.
         virtual float Reach() const = 0;
+        virtual bool Airborne() const { return false; } // flies over the road: no lanes or queuing
+        // Vehicles that park to fire (ICBM, artillery) say where, so others pick a different spot.
+        virtual bool ParkSpot(float& x) const { (void)x; return false; }
 
         bool Gone() const { return m_gone; } // drove off the far side of the screen
         float X() const { return m_x; }
@@ -182,7 +185,65 @@ namespace army
         bool m_loaded = true;       // missile still aboard
 
     public:
-        float StopX() const { return m_stopX; }
+        bool ParkSpot(float& x) const override { x = m_stopX; return true; }
+    };
+
+    // Mobile artillery (styled on the ARCHER 155 mm wheeled gun on its
+    // articulated 6x6 chassis): drives a little way onto the screen, parks
+    // with its spade down, and lobs 5 shells, one every 10 seconds, anywhere
+    // on the screen. Then it stows the gun, turns round and leaves.
+    class Artillery : public Vehicle
+    {
+    public:
+        explicit Artillery(Army& army);
+        void Update(float dt) override;
+        void Draw(ID2D1DeviceContext* dc) override;
+        float Reach() const override { return 1.0f; }
+        bool ParkSpot(float& x) const override { x = m_stopX; return true; }
+
+    private:
+        enum class State { Drive, Deploy, Aim, Reload, Stow, Leave };
+
+        D2D1::Matrix3x2F HullTransform() const;
+        D2D1::Matrix3x2F GunTransform() const; // barrel space: x along the barrel from the trunnion
+        D2D1_POINT_2F Muzzle() const;
+        void PickNextTarget();
+        void DrawWheel(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* b, float x) const;
+
+        State m_state = State::Drive;
+        float m_speed = 45.0f;
+        float m_v = 0.0f;
+        float m_tread = 0.0f;
+        float m_stopX = 0.0f;
+        float m_stateTime = 0.0f;
+        float m_elevation = 0.0f; // barrel angle (radians), 0 lying forward over the cab
+        float m_spade = 0.0f;     // 0 up, 1 dug in
+        float m_recoil = 0.0f;
+        float m_flash = 0.0f;
+        int m_shots = 5;
+        D2D1_POINT_2F m_target{};
+    };
+
+    // A drone (styled on the MQ-9 Reaper): flies fast across the sky, fires
+    // its one missile early in the pass and carries on off the far side.
+    class Drone : public Vehicle
+    {
+    public:
+        explicit Drone(Army& army);
+        void Update(float dt) override;
+        void Draw(ID2D1DeviceContext* dc) override;
+        float Reach() const override { return 1.0f; }
+        bool Airborne() const override { return true; }
+
+    private:
+        D2D1::Matrix3x2F BodyTransform() const;
+        void Fire();
+
+        float m_speed = 240.0f;
+        float m_fireX = 0.0f;   // fires once it gets here
+        float m_time = 0.0f;
+        float m_prop = 0.0f;    // propeller angle
+        bool m_loaded = true;   // missile still under the wing
     };
 
     // ------------------------------------------------------------------
@@ -203,6 +264,8 @@ namespace army
         static constexpr UINT kCmdTank = 200;
         static constexpr UINT kCmdRockets = 201;
         static constexpr UINT kCmdIcbm = 202;
+        static constexpr UINT kCmdDrone = 203;
+        static constexpr UINT kCmdArtillery = 204;
 
         // ---- For the vehicles.
         float Scale() const { return m_scale; }
@@ -223,9 +286,10 @@ namespace army
         // Room in 'lane' for v to pull in beside where it is now.
         // ignoreOncoming: only same-direction traffic counts (after waiting a while).
         bool LaneClear(const Vehicle& v, int lane, bool ignoreOncoming = false) const;
-        // Distance from x to the nearest firing spot another ICBM launcher
-        // coming in the same way has picked (large if none).
-        float NearestIcbmStop(float x, float dir) const;
+        // Distance from x to the nearest firing spot another parked vehicle
+        // (ICBM launcher, artillery) coming in the same way has picked (large if none).
+        float NearestParkSpot(float x, float dir) const;
+        void AddSmoke(float x, float y, float vx, float vy, float r, float life);
         // Launch velocity for a shell from 'from' to land on 'to' at 'speed'.
         D2D1_POINT_2F LaunchVelocity(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed) const;
         void FireShell(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed, float blastRadius);
@@ -282,11 +346,10 @@ namespace army
             bool landed = false;
         };
 
-        void SpawnVehicle(int kind = -1); // 0 tank, 1 rocket launcher, 2 ICBM launcher, -1 random
+        void SpawnVehicle(int kind = -1); // 0 tank, 1 rocket launcher, 2 ICBM launcher, 3 drone, 4 artillery, -1 random
         void Impact(float x, float y, float radius);
         void UpdateMissiles(float dt);
         void DrawMissiles(ID2D1DeviceContext* dc);
-        void AddSmoke(float x, float y, float vx, float vy, float r, float life);
         void UpdateRockets(float dt);
         void DrawRockets(ID2D1DeviceContext* dc);
         int IconAt(float x, float y) const; // visible (not covered, not knocked off) icon at a point

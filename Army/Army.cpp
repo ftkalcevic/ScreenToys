@@ -85,7 +85,9 @@ namespace army
 
         overlay.SetTrayMenu({ { kCmdTank, L"Send in another tank", true },
                               { kCmdRockets, L"Send in a rocket launcher", true },
-                              { kCmdIcbm, L"Send in an ICBM launcher", true } });
+                              { kCmdIcbm, L"Send in an ICBM launcher", true },
+                              { kCmdDrone, L"Send in a drone", true },
+                              { kCmdArtillery, L"Send in artillery", true } });
     }
 
     ID2D1Factory* Army::Factory() const
@@ -122,10 +124,10 @@ namespace army
 
     void Army::OnCommand(UINT command)
     {
-        if ((command == kCmdTank || command == kCmdRockets || command == kCmdIcbm) && !m_exiting &&
+        if (command >= kCmdTank && command <= kCmdArtillery && !m_exiting &&
             static_cast<int>(m_vehicles.size()) < kMaxVehicles)
         {
-            SpawnVehicle(command == kCmdTank ? 0 : command == kCmdRockets ? 1 : 2);
+            SpawnVehicle(static_cast<int>(command - kCmdTank)); // tank, rockets, ICBM, drone, artillery
         }
     }
 
@@ -140,24 +142,30 @@ namespace army
 
     void Army::SpawnVehicle(int kind)
     {
-        // Mostly tanks and rocket launchers; now and then an ICBM launcher
-        // (only one of those on the road at a time when it's picked at random).
+        // Mostly tanks and rocket launchers, some drones, and now and then an
+        // ICBM launcher (only one of those on the road at a time when it's
+        // picked at random).
         if (kind < 0)
         {
             const float roll = Random().Uniform(0.0f, 1.0f);
-            kind = roll < 0.12f ? 2 : roll < 0.47f ? 1 : 0;
-            if (kind == 2)
+            kind = roll < 0.08f ? 2 : roll < 0.20f ? 4 : roll < 0.34f ? 3 : roll < 0.62f ? 1 : 0;
+            for (const auto& v : m_vehicles)
             {
-                for (const auto& v : m_vehicles)
+                if ((kind == 2 && dynamic_cast<const Icbm*>(v.get())) || (kind == 4 && dynamic_cast<const Artillery*>(v.get())))
                 {
-                    if (dynamic_cast<const Icbm*>(v.get()))
-                    {
-                        kind = 0;
-                    }
+                    kind = 0; // one of those at a time is plenty
                 }
             }
         }
-        if (kind == 2)
+        if (kind == 4)
+        {
+            m_vehicles.push_back(std::make_unique<Artillery>(*this));
+        }
+        else if (kind == 3)
+        {
+            m_vehicles.push_back(std::make_unique<Drone>(*this));
+        }
+        else if (kind == 2)
         {
             m_vehicles.push_back(std::make_unique<Icbm>(*this));
         }
@@ -179,7 +187,7 @@ namespace army
             for (size_t i = 0; i + 1 < m_vehicles.size(); ++i)
             {
                 const Vehicle& o = *m_vehicles[i];
-                if (o.Dir() != v.Dir() || o.Lane() != v.Lane())
+                if (o.Dir() != v.Dir() || o.Lane() != v.Lane() || o.Airborne() != v.Airborne())
                 {
                     continue;
                 }
@@ -221,17 +229,15 @@ namespace army
         return -1;
     }
 
-    float Army::NearestIcbmStop(float x, float dir) const
+    float Army::NearestParkSpot(float x, float dir) const
     {
         float best = 1.0e9f;
         for (const auto& v : m_vehicles)
         {
-            if (const Icbm* icbm = dynamic_cast<const Icbm*>(v.get()))
+            float spot = 0.0f;
+            if (v->Dir() == dir && v->ParkSpot(spot))
             {
-                if (icbm->Dir() == dir)
-                {
-                    best = std::min(best, std::fabs(icbm->StopX() - x));
-                }
+                best = std::min(best, std::fabs(spot - x));
             }
         }
         return best;
@@ -242,7 +248,7 @@ namespace army
         const float sc = m_scale;
         for (const auto& o : m_vehicles)
         {
-            if (o.get() == &v || o->Lane() != lane || o->Gone() || (ignoreOncoming && o->Dir() != v.Dir()))
+            if (o.get() == &v || o->Lane() != lane || o->Gone() || o->Airborne() || (ignoreOncoming && o->Dir() != v.Dir()))
             {
                 continue;
             }
@@ -263,7 +269,7 @@ namespace army
         float best = 1.0e6f;
         for (const auto& o : m_vehicles)
         {
-            if (o.get() == &v || o->Dir() != v.Dir() || o->Lane() != lane || o->Gone())
+            if (o.get() == &v || o->Dir() != v.Dir() || o->Lane() != lane || o->Gone() || o->Airborne())
             {
                 continue;
             }

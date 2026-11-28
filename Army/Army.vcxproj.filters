@@ -33,6 +33,12 @@
     <ClCompile Include="Icbm.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Drone.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Artillery.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\Swat\DesktopIcons.cpp">
       <Filter>Common</Filter>
     </ClCompile>

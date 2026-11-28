@@ -111,7 +111,7 @@ namespace army
             const float hi = tries < 12 ? 0.2f : 0.45f; // widen the range if it's crowded
             const float into = std::max(Random().Uniform(0.05f, hi) * monW, kHalfLength * 1.3f * sc);
             const float x = m_dir > 0.0f ? mon.left + into : mon.right - into;
-            const float gap = army.NearestIcbmStop(x, m_dir);
+            const float gap = army.NearestParkSpot(x, m_dir);
             if (gap > bestGap)
             {
                 bestGap = gap;
