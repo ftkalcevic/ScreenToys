@@ -481,6 +481,10 @@ namespace swat
         dc->SetTransform(D2D1::Matrix3x2F::Identity());
         for (const DesktopIcon& icon : m_icons)
         {
+            if (icon.gone)
+            {
+                continue;
+            }
             // Squash down a little and spring back when landed on.
             float dy = 0.0f;
             if (icon.bump > 0.0f)

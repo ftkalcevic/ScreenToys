@@ -76,6 +76,18 @@ namespace demo
         void Arm(int i);                        // start the countdown with the planted charges
         bool Settled() const;                   // every building down and no debris still flying
         void BeginFadeOut();                    // fade the scene away; Done() once it's gone
+        float Fade() const { return m_fade; }   // 1 normally, falling to 0 while fading out
+
+        // ---- Weapons (used by Army).
+        // Frontmost standing window showing at (x, y), not counting the holes
+        // already blown in it; -1 if it's open desktop there.
+        int HitTest(float x, float y) const;
+        // An explosion at (x, y). With building >= 0 it also blows a ragged
+        // hole in that window: the chunks crumble away and fall to the floor,
+        // and a window that's been shot to pieces collapses.
+        void Blast(float x, float y, float radius, int building);
+        void Collapse(int i);         // bring a standing window down now (no countdown)
+        float GroundY(float x) const; // top of the rubble on the floor under x
 
     private:
         struct Building
@@ -100,6 +112,11 @@ namespace demo
             float hangTime = 0.3f; // pause after the first blast before the drop
             bool rumbling = false; // collapse rumble started
             std::vector<float> pile; // Rubble height per bin.
+            ComPtr<ID2D1Bitmap1> canvas; // paintable copy of the bitmap, made on the first hit
+            struct Crater { float x, y, r; };
+            std::vector<Crater> craters; // holes blown in it (overlay coordinates)
+            float damage = 0.0f;         // share of its area blown away (roughly)
+            int hits = 0;
             float pileX0 = 0.0f;
             float pileBin = 6.0f;
 
@@ -187,6 +204,7 @@ namespace demo
         std::vector<Dust> m_dust;
         std::vector<Flash> m_flashes;
         std::vector<PendingCharge> m_pending;
+        std::vector<ComPtr<ID2D1Bitmap>> m_keepAlive; // bitmaps debris may still be drawn from
 
         size_t m_next = 0;          // Next building (index) to demolish.
         float m_nextStart = 1.0f;   // Time at which it starts.
@@ -204,6 +222,7 @@ namespace demo
         std::vector<dd::Sound> m_beeps;   // countdown beep
         std::vector<dd::Sound> m_bangs;   // explosions
         std::vector<dd::Sound> m_rumbles; // collapse rumbles
+        std::vector<dd::Sound> m_impacts; // shell impact rumbles (Army)
         dd::Audio m_audio;
 
         ComPtr<ID2D1SolidColorBrush> m_brush;

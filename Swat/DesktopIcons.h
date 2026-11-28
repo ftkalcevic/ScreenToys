@@ -17,6 +17,7 @@ namespace swat
         ComPtr<ID2D1Bitmap> bitmap;
         ComPtr<IDWriteTextLayout> text;
         float bump = 0.0f;    // > 0 while wobbling after an agent lands on it
+        bool gone = false;    // knocked off its spot (Army): no longer drawn here
     };
 
     class DesktopIcons
@@ -32,6 +33,7 @@ namespace swat
         void Update(float dt);
         void Draw(ID2D1DeviceContext* dc);
         void Bump(int index);
+        void SetGone(int index) { if (index >= 0 && index < static_cast<int>(m_icons.size())) m_icons[index].gone = true; }
 
         const std::vector<DesktopIcon>& Icons() const { return m_icons; }
 

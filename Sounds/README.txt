@@ -14,6 +14,14 @@ explosion3.wav; one is picked at random each time):
     grapple_clank.wav     metal hook hitting the window (played on each bounce,
                           quieter each time)
 
+  Army
+    tank_fire.wav         the tank's main gun firing
+    impact_rumble.wav     rolling rumble after a shell hits (1-3 seconds); played
+                          with explosion.wav pitched down for the bang
+    rocket_launch.wav     whoosh of an MLRS rocket leaving its tube
+    icbm_launch.wav       the ICBM's motor roaring into life (a few seconds)
+    icbm_impact.wav       the warhead landing: a long, deep boom
+
 Format: any normal WAV. 8/16/24/32-bit PCM or 32-bit float, mono or stereo,
 any sample rate (it's converted to mono 44.1 kHz on load). Trim the silence
 from the start of each file so it plays exactly when the event happens.

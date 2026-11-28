@@ -103,7 +103,44 @@ def demolition(size):
     d.ellipse([sx-R*0.35,sy-R*0.35,sx+R*0.35,sy+R*0.35],fill=(255,250,200,255))
     return im.resize((size,size),Image.LANCZOS)
 
-for name,fn in (('Swat',swat),('Demolition',demolition)):
+
+def army(size):
+    W=size*SS; im=Image.new('RGBA',(W,W),(0,0,0,0)); d=ImageDraw.Draw(im)
+    small=size<=24
+    olive=(92,104,52,255); dark=(52,60,28,255); track=(40,40,38,255)
+    # tracks
+    ty0,ty1=W*0.66,W*0.90
+    d.rounded_rectangle([W*0.06,ty0,W*0.94,ty1],radius=(ty1-ty0)/2,fill=track)
+    if not small:
+        for i in range(6):
+            cx=W*0.16+i*W*0.136; cy=(ty0+ty1)/2; r=W*0.05
+            d.ellipse([cx-r,cy-r,cx+r,cy+r],fill=(78,78,72,255))
+    # hull
+    d.polygon([(W*0.07,ty0+W*0.02),(W*0.12,W*0.52),(W*0.78,W*0.52),(W*0.95,ty0-W*0.01),(W*0.92,ty0+W*0.02)],fill=olive,outline=dark)
+    # turret
+    d.polygon([(W*0.24,W*0.53),(W*0.30,W*0.36),(W*0.58,W*0.34),(W*0.68,W*0.45),(W*0.66,W*0.53)],fill=olive,outline=dark)
+    # barrel angled up
+    lw=int(W*(0.075 if small else 0.055))
+    d.line([(W*0.60,W*0.42),(W*0.93,W*0.22)],fill=dark,width=lw+int(W*0.02))
+    d.line([(W*0.60,W*0.42),(W*0.93,W*0.22)],fill=olive,width=lw)
+    # star
+    if not small:
+        cx,cy,R=W*0.43,W*0.445,W*0.055
+        pts=[]
+        for i in range(10):
+            a=-math.pi/2+i*math.pi/5; r=R if i%2==0 else R*0.42
+            pts.append((cx+r*math.cos(a),cy+r*math.sin(a)))
+        d.polygon(pts,fill=(235,235,225,255))
+    # muzzle flash
+    fx,fy=W*0.95,W*0.205; R=W*(0.10 if small else 0.085)
+    pts=[]
+    for k in range(14):
+        a=k*math.pi/7; rr=R if k%2==0 else R*0.45
+        pts.append((fx+rr*math.cos(a),fy+rr*math.sin(a)))
+    d.polygon(pts,fill=(255,190,40,255))
+    return im.resize((size,size),Image.LANCZOS)
+
+for name,fn in (('Swat',swat),('Demolition',demolition),('Army',army)):
     imgs=[fn(s) for s in SIZES]
     big=imgs[-1]
     big.save(f'./{name}.ico',format='ICO',sizes=[(s,s) for s in SIZES],append_images=imgs[:-1])

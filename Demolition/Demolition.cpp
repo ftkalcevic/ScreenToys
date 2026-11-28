@@ -142,6 +142,15 @@ namespace demo
                 m_rumbles.push_back(MakeRumble(4.5f, 1.8f, 999u + i * 31u));
             }
         }
+        // Shell impacts (Army): a deep boom with a rolling tail.
+        m_impacts = LoadSoundVariants(L"impact_rumble");
+        if (m_impacts.empty())
+        {
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                m_impacts.push_back(MakeRumble(2.2f, 0.25f, 4242u + i * 53u));
+            }
+        }
 
         for (const MonitorInfo& m : GetMonitors())
         {
@@ -958,6 +967,228 @@ namespace demo
             dc->PopAxisAlignedClip();
             return;
         }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Weapons
+    // ------------------------------------------------------------------
+
+    int DemolitionShow::HitTest(float x, float y) const
+    {
+        for (size_t i = 0; i < m_buildings.size(); ++i) // front to back
+        {
+            const Building& b = m_buildings[i];
+            if (b.state != Building::State::Standing && b.state != Building::State::Charging)
+            {
+                continue;
+            }
+            if (x < b.rect.left || x >= b.rect.right || y < b.rect.top || y >= b.rect.bottom)
+            {
+                continue;
+            }
+            bool inHole = false;
+            for (const Building::Crater& c : b.craters)
+            {
+                const float dx = x - c.x, dy = y - c.y;
+                if (dx * dx + dy * dy < c.r * c.r)
+                {
+                    inHole = true;
+                    break;
+                }
+            }
+            if (!inHole)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    float DemolitionShow::GroundY(float x) const
+    {
+        const float floor = FloorAt(x);
+        if (!m_options.rubbleToFloor || m_floorPile.empty())
+        {
+            return floor;
+        }
+        const int i = Clamp(static_cast<int>(x / m_floorBin), 0, static_cast<int>(m_floorPile.size()) - 1);
+        return floor - m_floorPile[static_cast<size_t>(i)];
+    }
+
+    void DemolitionShow::Collapse(int i)
+    {
+        if (i >= 0 && i < BuildingCount() && IsStanding(i))
+        {
+            m_buildings[static_cast<size_t>(i)].charges.clear();
+            Detonate(i);
+        }
+    }
+
+    void DemolitionShow::Blast(float x, float y, float radius, int building)
+    {
+        const float sc = m_scale;
+
+        // Flash, smoke and a bang.
+        Flash f;
+        f.x = x;
+        f.y = y;
+        f.radius = radius * 2.2f;
+        f.life = 0.3f;
+        m_flashes.push_back(f);
+        for (int i = 0; i < 7; ++i)
+        {
+            Dust d;
+            d.x = x + Random().Uniform(-0.4f, 0.4f) * radius;
+            d.y = y + Random().Uniform(-0.4f, 0.4f) * radius;
+            d.vx = Random().Uniform(-70.0f, 70.0f) * sc;
+            d.vy = Random().Uniform(-60.0f, 20.0f) * sc;
+            d.radius = Random().Uniform(0.35f, 0.6f) * radius;
+            d.growth = Random().Uniform(20.0f, 45.0f) * sc;
+            d.life = Random().Uniform(1.2f, 2.6f);
+            d.alpha = 0.6f;
+            d.shade = Random().Int(0, 2);
+            m_dust.push_back(d);
+        }
+        m_shakeTime = std::max(m_shakeTime, kShakeTime * 0.35f);
+        // A low, heavy bang plus a rumble rolling on after it.
+        m_audio.Play(PickSound(m_bangs), 0.6f, Random().Uniform(0.62f, 0.78f));
+        m_audio.Play(PickSound(m_impacts), 0.55f, Random().Uniform(0.85f, 1.05f), 0.03f);
+
+        if (building < 0 || building >= BuildingCount() || !IsStanding(building))
+        {
+            return;
+        }
+        Building& b = m_buildings[static_cast<size_t>(building)];
+        ID2D1DeviceContext* dc = m_overlay.Dc();
+        const D2D1_SIZE_U px = b.bitmap->GetPixelSize();
+        if (px.width == 0 || px.height == 0)
+        {
+            return;
+        }
+
+        // First hit: switch the window to a copy we can paint holes into. The
+        // original stays alive in case debris is still drawn from it.
+        if (!b.canvas)
+        {
+            ComPtr<ID2D1Bitmap1> canvas = CreateTargetBitmap(dc, px.width, px.height);
+            ID2D1Bitmap* original = b.bitmap.Get();
+            DrawIntoBitmap(dc, canvas.Get(), true, [&]
+            {
+                DrawBitmapPart(dc, original, D2D1::RectF(0, 0, static_cast<float>(px.width), static_cast<float>(px.height)),
+                    nullptr, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            });
+            m_keepAlive.push_back(b.bitmap);
+            b.canvas = canvas;
+            b.bitmap = canvas;
+        }
+
+        // Window pixel coordinates of the hit.
+        const float kx = px.width / std::max(1.0f, b.W());
+        const float ky = px.height / std::max(1.0f, b.H());
+        const float lx = (x - b.rect.left) * kx;
+        const float ly = (y - b.rect.top) * ky;
+        const float r = radius * kx;
+
+        // 1. Copy the crater area out before it's blown away: those are the
+        //    chunks that crumble and fall.
+        const UINT32 x0 = static_cast<UINT32>(Clamp(lx - r, 0.0f, static_cast<float>(px.width)));
+        const UINT32 y0 = static_cast<UINT32>(Clamp(ly - r, 0.0f, static_cast<float>(px.height)));
+        const UINT32 x1 = static_cast<UINT32>(Clamp(lx + r, 0.0f, static_cast<float>(px.width)));
+        const UINT32 y1 = static_cast<UINT32>(Clamp(ly + r, 0.0f, static_cast<float>(px.height)));
+        if (x1 > x0 + 2 && y1 > y0 + 2)
+        {
+            ComPtr<ID2D1Bitmap1> chunk;
+            const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+            const D2D1_RECT_U src = D2D1::RectU(x0, y0, x1, y1);
+            const D2D1_POINT_2U zero = D2D1::Point2U(0, 0);
+            if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(x1 - x0, y1 - y0), nullptr, 0, &props, &chunk)) &&
+                SUCCEEDED(chunk->CopyFromBitmap(&zero, b.canvas.Get(), &src)))
+            {
+                m_keepAlive.push_back(chunk);
+                const int n = 4;
+                const float cw = (x1 - x0) / static_cast<float>(n);
+                const float ch = (y1 - y0) / static_cast<float>(n);
+                for (int gy = 0; gy < n; ++gy)
+                {
+                    for (int gx = 0; gx < n; ++gx)
+                    {
+                        const float cx = x0 + (gx + 0.5f) * cw;
+                        const float cy = y0 + (gy + 0.5f) * ch;
+                        const float ddx = cx - lx, ddy = cy - ly;
+                        if (ddx * ddx + ddy * ddy > r * r * 0.8f)
+                        {
+                            continue; // corner of the square: not part of the hole
+                        }
+                        Debris d;
+                        d.bitmap = chunk.Get();
+                        d.src = D2D1::RectF(gx * cw, gy * ch, (gx + 1) * cw, (gy + 1) * ch);
+                        d.w = cw / kx;
+                        d.h = ch / ky;
+                        d.x = b.rect.left + cx / kx;
+                        d.y = b.rect.top + cy / ky;
+                        const float len = std::max(1.0f, std::sqrt(ddx * ddx + ddy * ddy));
+                        const float out = Random().Uniform(60.0f, 260.0f) * sc;
+                        d.vx = ddx / len * out + Random().Uniform(-40.0f, 40.0f) * sc;
+                        d.vy = ddy / len * out * 0.5f - Random().Uniform(60.0f, 220.0f) * sc;
+                        d.angle = Random().Uniform(-20.0f, 20.0f);
+                        d.spin = Random().Uniform(-500.0f, 500.0f);
+                        d.building = building;
+                        m_debris.push_back(d);
+                    }
+                }
+            }
+        }
+
+        // 2. Scorch the edge, then blow out a ragged hole.
+        ID2D1Factory* factory = nullptr;
+        dc->GetFactory(&factory);
+        ComPtr<ID2D1PathGeometry> hole;
+        if (factory && SUCCEEDED(factory->CreatePathGeometry(&hole)))
+        {
+            ComPtr<ID2D1GeometrySink> sink;
+            if (SUCCEEDED(hole->Open(&sink)))
+            {
+                constexpr int kPoints = 16;
+                for (int i = 0; i < kPoints; ++i)
+                {
+                    const float a = i * 2.0f * kPi / kPoints;
+                    const float rr = r * Random().Uniform(0.7f, 1.05f);
+                    const D2D1_POINT_2F p = D2D1::Point2F(lx + std::cos(a) * rr, ly + std::sin(a) * rr);
+                    if (i == 0)
+                    {
+                        sink->BeginFigure(p, D2D1_FIGURE_BEGIN_FILLED);
+                    }
+                    else
+                    {
+                        sink->AddLine(p);
+                    }
+                }
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink->Close();
+            }
+            DrawIntoBitmap(dc, b.canvas.Get(), false, [&]
+            {
+                dc->SetTransform(Matrix3x2F::Scale(1.4f, 1.4f, D2D1::Point2F(lx, ly)));
+                m_brush->SetColor(D2D1::ColorF(0.08f, 0.07f, 0.06f, 0.55f)); // soot
+                dc->FillGeometry(hole.Get(), m_brush.Get());
+                dc->SetTransform(Matrix3x2F::Identity());
+                dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                m_brush->SetColor(D2D1::ColorF(0, 0, 0, 0)); // punch through to transparent
+                dc->FillGeometry(hole.Get(), m_brush.Get());
+                dc->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+            });
+            factory->Release();
+        }
+        b.craters.push_back({ x, y, radius * 0.8f });
+        b.damage += kPi * radius * radius / std::max(1.0f, b.W() * b.H());
+        ++b.hits;
+
+        // Shot to pieces: down it comes.
+        if (b.hits >= 3 && b.damage > 0.06f)
+        {
+            Detonate(building);
         }
     }
 

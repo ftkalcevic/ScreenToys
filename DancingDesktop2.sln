@@ -7,6 +7,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Demolition", "Demolition\De
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Swat", "Swat\Swat.vcxproj", "{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Army", "Army\Army.vcxproj", "{5C2E8B41-7D93-4A6F-9E1B-3F0A6D2C8B57}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{76157668-0650-4C18-B16F-2D660B9638FD}"
 	ProjectSection(SolutionItems) = preProject
 		README.md = README.md
@@ -26,6 +28,10 @@ Global
 		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Debug|x64.Build.0 = Debug|x64
 		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Release|x64.ActiveCfg = Release|x64
 		{371A94C8-52BA-4FC0-BF3A-5A186A85FE0C}.Release|x64.Build.0 = Release|x64
+		{5C2E8B41-7D93-4A6F-9E1B-3F0A6D2C8B57}.Debug|x64.ActiveCfg = Debug|x64
+		{5C2E8B41-7D93-4A6F-9E1B-3F0A6D2C8B57}.Debug|x64.Build.0 = Debug|x64
+		{5C2E8B41-7D93-4A6F-9E1B-3F0A6D2C8B57}.Release|x64.ActiveCfg = Release|x64
+		{5C2E8B41-7D93-4A6F-9E1B-3F0A6D2C8B57}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
