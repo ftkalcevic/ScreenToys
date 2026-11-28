@@ -93,13 +93,15 @@ namespace army
         const float sc = army.Scale();
         m_dir = Random().Sign();
         m_half = kHalfLength * sc;
+        InitLane();
         m_x = m_dir > 0.0f ? -kHalfLength * 1.5f * sc : army.Width() + kHalfLength * 1.5f * sc;
-        m_y = army.GroundY(m_x);
+        m_y = army.FloorY(m_x) - m_laneT * 7.0f * sc;
         m_speed = Random().Uniform(22.0f, 28.0f) * sc; // loaded: a slow crawl
         m_v = m_speed;
-        // Firing spot: around the middle of the screen.
+        // Firing spot: just onto the screen (5-20% of the way in); it turns
+        // round and goes back the way it came after firing.
         const float w = army.Width();
-        const float into = Random().Uniform(0.35f, 0.6f) * w;
+        const float into = std::max(Random().Uniform(0.05f, 0.2f) * w, kHalfLength * 1.3f * sc);
         m_stopX = m_dir > 0.0f ? into : w - into;
     }
 
@@ -194,8 +196,13 @@ namespace army
 
         case State::Retract:
             m_jacks = std::max(0.0f, m_jacks - dt / 1.0f);
-            if (m_jacks <= 0.0f)
+            if (m_jacks <= 0.0f && m_stateTime > 1.3f)
             {
+                // Turn round and head back off the side it came in from.
+                m_dir = -m_dir;
+                m_home = m_dir > 0.0f ? 0 : 1; // its lane for this direction (it eases across)
+                m_lane = m_home;
+                m_tilt = -m_tilt;
                 m_state = State::Leave;
                 m_stateTime = 0.0f;
             }

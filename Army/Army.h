@@ -51,13 +51,22 @@ namespace army
         float X() const { return m_x; }
         float Dir() const { return m_dir; }
         float HalfLength() const { return m_half; } // scaled
+        // Two lanes along the bottom of the screen so vehicles can pass each
+        // other: 0 near (drawn in front), 1 far (drawn a little higher, behind).
+        // Each direction has a home lane; a vehicle pulls into the other lane
+        // to overtake, then back in.
+        int Lane() const { return m_lane; }
+        float LaneDepth() const { return m_laneT; } // 0..1, moving between lanes
 
     protected:
-        // Ground level under x, smoothed so steps between monitors aren't a jolt.
+        // Floor level under x (the bottom of the screen; vehicles drive through
+        // the rubble, in front of it), smoothed so steps between monitors aren't a jolt.
         void FollowGround(float dt, float halfLength);
         bool NearFarEdge(float distance) const; // within 'distance' of the side it's heading for
-        // Speed limited so it doesn't drive into a vehicle ahead going the same way.
-        float KeepDistance(float speed) const;
+        // Overtaking and spacing: changes lane to get past a slower or stopped
+        // vehicle ahead when the other lane is free, otherwise slows behind it.
+        float KeepDistance(float speed);
+        void InitLane(); // home lane for the current direction
 
         Army& m_army;
         float m_x = 0.0f;    // centre, on the ground (overlay coordinates)
@@ -65,6 +74,8 @@ namespace army
         float m_dir = 1.0f;  // +1 driving right, -1 driving left
         float m_tilt = 0.0f; // degrees, following the slope of the rubble
         float m_half = 40.0f; // half its length, scaled
+        int m_lane = 0, m_home = 0;
+        float m_laneT = 0.0f;
         bool m_gone = false;
     };
 
@@ -192,6 +203,7 @@ namespace army
         float Scale() const { return m_scale; }
         float Width() const { return m_width; }
         float GroundY(float x) const;   // top of the rubble on the floor (top of the taskbar) under x
+        float FloorY(float x) const;    // the bottom of the screen (top of the taskbar), ignoring rubble: vehicles drive here
         D2D1_RECT_F MonitorAt(float x) const;
         // Something worth shooting within reach: a visible part of a window
         // or a desktop icon. reach is a share of the monitor height above the ground.
@@ -202,7 +214,9 @@ namespace army
         D2D1_POINT_2F PickAnyTarget(D2D1_POINT_2F from) const;
         // Free road ahead of v: distance to the nearest vehicle in front going
         // the same way (bumper to bumper), or a large number.
-        float ClearanceAhead(const Vehicle& v) const;
+        float ClearanceAhead(const Vehicle& v, int lane) const;
+        // Room in 'lane' for v to pull in beside where it is now.
+        bool LaneClear(const Vehicle& v, int lane) const;
         // Launch velocity for a shell from 'from' to land on 'to' at 'speed'.
         D2D1_POINT_2F LaunchVelocity(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed) const;
         void FireShell(D2D1_POINT_2F from, D2D1_POINT_2F to, float speed, float blastRadius);

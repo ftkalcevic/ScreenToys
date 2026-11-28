@@ -38,8 +38,9 @@ namespace army
         const float sc = army.Scale();
         m_dir = Random().Sign();
         m_half = kHalfLength * sc;
+        InitLane();
         m_x = m_dir > 0.0f ? -kHalfLength * 2.0f * sc : army.Width() + kHalfLength * 2.0f * sc;
-        m_y = army.GroundY(m_x);
+        m_y = army.FloorY(m_x) - m_laneT * 7.0f * sc;
         m_speed = Random().Uniform(50.0f, 70.0f) * sc;
         m_v = m_speed;
         m_turretFace = m_dir;

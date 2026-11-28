@@ -88,6 +88,7 @@ namespace demo
         void Blast(float x, float y, float radius, int building);
         void Collapse(int i);         // bring a standing window down now (no countdown)
         float GroundY(float x) const; // top of the rubble on the floor under x
+        float FloorY(float x) const { return FloorAt(x); } // the floor itself, ignoring rubble
 
     private:
         struct Building

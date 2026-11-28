@@ -98,6 +98,11 @@ namespace army
         return m_show->GroundY(Clamp(x, 0.0f, m_width - 1.0f));
     }
 
+    float Army::FloorY(float x) const
+    {
+        return m_show->FloorY(Clamp(x, 0.0f, m_width - 1.0f));
+    }
+
     D2D1_RECT_F Army::MonitorAt(float x) const
     {
         for (const D2D1_RECT_F& m : m_monitors)
@@ -189,12 +194,33 @@ namespace army
         return -1;
     }
 
-    float Army::ClearanceAhead(const Vehicle& v) const
+    bool Army::LaneClear(const Vehicle& v, int lane) const
+    {
+        const float sc = m_scale;
+        for (const auto& o : m_vehicles)
+        {
+            if (o.get() == &v || o->Lane() != lane || o->Gone())
+            {
+                continue;
+            }
+            // Someone alongside, just behind, or close ahead in that lane.
+            const float ahead = (o->X() - v.X()) * v.Dir();
+            const float span = o->HalfLength() + v.HalfLength();
+            const float aheadRoom = (o->Dir() == v.Dir()) ? 60.0f * sc : 260.0f * sc; // oncoming: more room
+            if (ahead > -(span + 30.0f * sc) && ahead < span + aheadRoom)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    float Army::ClearanceAhead(const Vehicle& v, int lane) const
     {
         float best = 1.0e6f;
         for (const auto& o : m_vehicles)
         {
-            if (o.get() == &v || o->Dir() != v.Dir() || o->Gone())
+            if (o.get() == &v || o->Dir() != v.Dir() || o->Lane() != lane || o->Gone())
             {
                 continue;
             }
@@ -963,7 +989,14 @@ namespace army
                 D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), fade), nullptr);
         }
         DrawIcons(dc);
+        // Far lane first, so the near lane passes in front of it.
+        std::vector<Vehicle*> order;
         for (auto& v : m_vehicles)
+        {
+            order.push_back(v.get());
+        }
+        std::stable_sort(order.begin(), order.end(), [](const Vehicle* a, const Vehicle* b) { return a->LaneDepth() > b->LaneDepth(); });
+        for (Vehicle* v : order)
         {
             v->Draw(dc);
             dc->SetTransform(Matrix3x2F::Identity());

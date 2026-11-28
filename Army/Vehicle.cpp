@@ -77,19 +77,41 @@ namespace army
 
     void Vehicle::FollowGround(float dt, float halfLength)
     {
-        const float target = m_army.GroundY(m_x);
+        // The far lane sits a little higher up, as if further away.
+        m_laneT += Clamp(static_cast<float>(m_lane) - m_laneT, -1.6f * dt, 1.6f * dt);
+        const float target = m_army.FloorY(m_x) - m_laneT * 7.0f * m_army.Scale();
         m_y += (target - m_y) * std::min(1.0f, dt * 10.0f);
-        // Tilt with the rubble under the front and back.
-        const float front = m_army.GroundY(m_x + m_dir * halfLength);
-        const float back = m_army.GroundY(m_x - m_dir * halfLength);
+        // Level on the floor (only a step between monitors tips it a little).
+        const float front = m_army.FloorY(m_x + m_dir * halfLength);
+        const float back = m_army.FloorY(m_x - m_dir * halfLength);
         const float slope = std::atan2(front - back, 2.0f * halfLength) * 180.0f / kPi * m_dir;
         m_tilt += (Clamp(slope, -12.0f, 12.0f) - m_tilt) * std::min(1.0f, dt * 6.0f);
     }
 
-    float Vehicle::KeepDistance(float speed) const
+    void Vehicle::InitLane()
+    {
+        m_home = m_dir > 0.0f ? 0 : 1;
+        m_lane = m_home;
+        m_laneT = static_cast<float>(m_lane);
+    }
+
+    float Vehicle::KeepDistance(float speed)
     {
         const float sc = m_army.Scale();
-        const float gap = m_army.ClearanceAhead(*this) - 18.0f * sc;
+        if (speed > 1.0f * sc)
+        {
+            // Catching up with someone in this lane: pull out and overtake.
+            if (m_army.ClearanceAhead(*this, m_lane) < 70.0f * sc && m_army.LaneClear(*this, 1 - m_lane))
+            {
+                m_lane = 1 - m_lane;
+            }
+            // Past them: back into the home lane.
+            else if (m_lane != m_home && m_army.LaneClear(*this, m_home) && m_army.ClearanceAhead(*this, m_home) > 90.0f * sc)
+            {
+                m_lane = m_home;
+            }
+        }
+        const float gap = m_army.ClearanceAhead(*this, m_lane) - 18.0f * sc;
         return Clamp(std::min(speed, gap * 2.0f), 0.0f, speed);
     }
 
