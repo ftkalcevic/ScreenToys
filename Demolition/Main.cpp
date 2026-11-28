@@ -35,12 +35,14 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ LPWSTR cmd
         demo::DesktopSnapshot snapshot = demo::TakeSnapshot();
 
         // 2. Cover the screen. The overlay takes the mouse so stray clicks
-        //    can't land on windows you can't see; any click ends the show.
+        //    can't land on windows you can't see; a left click ends the show,
+        //    a right click opens the menu (same as the tray icon's: copy a
+        //    screenshot to the clipboard, or exit).
         Overlay overlay;
         OverlayOptions options;
         options.title = L"Window Demolition";
         options.clickThrough = false;
-        options.trayIcon = false;
+        options.trayIcon = true;
         options.activate = true;
         overlay.Create(instance, options);
 

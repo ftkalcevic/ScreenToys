@@ -88,6 +88,7 @@ namespace dd
         void AddTrayIcon();
         void RemoveTrayIcon();
         void ShowTrayMenu();
+        void CopyScreenToClipboard(); // the whole (virtual) screen as shown, overlay included
 
         HWND m_hwnd = nullptr;
         OverlayOptions m_options;
@@ -96,6 +97,7 @@ namespace dd
         POINT m_origin{};
         float m_dpiScale = 1.0f;
         bool m_quit = false;
+        ULONGLONG m_screenshotAt = 0; // when to take a screenshot (once the menu has faded away), 0 = none
         bool m_trayAdded = false;
         HINSTANCE m_instance = nullptr;
         HICON m_trayIcon = nullptr; // Loaded from the exe's IDI_APPICON resource.

@@ -30,6 +30,7 @@ namespace dd
         constexpr UINT kTrayId = 1;
         constexpr int kHotkeyId = 1;
         constexpr UINT kMenuExit = 1;
+        constexpr UINT kMenuScreenshot = 2;
 
         BOOL CALLBACK MonitorEnumProc(HMONITOR monitor, HDC, LPRECT, LPARAM param)
         {
@@ -235,7 +236,56 @@ namespace dd
         {
             return false;
         }
+        if (m_screenshotAt != 0 && GetTickCount64() >= m_screenshotAt)
+        {
+            m_screenshotAt = 0;
+            CopyScreenToClipboard();
+        }
         return true;
+    }
+
+    void Overlay::CopyScreenToClipboard()
+    {
+        // Grab what's on screen (the desktop with the overlay composed on top)
+        // across every monitor, and put it on the clipboard as a bitmap.
+        const int x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        const int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        const int w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        const int h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        HDC screen = GetDC(nullptr);
+        if (!screen)
+        {
+            return;
+        }
+        HDC mem = CreateCompatibleDC(screen);
+        HBITMAP bitmap = CreateCompatibleBitmap(screen, w, h);
+        bool ok = false;
+        if (mem && bitmap)
+        {
+            HGDIOBJ old = SelectObject(mem, bitmap);
+            ok = BitBlt(mem, 0, 0, w, h, screen, x, y, SRCCOPY | CAPTUREBLT) != FALSE;
+            SelectObject(mem, old);
+        }
+        if (mem)
+        {
+            DeleteDC(mem);
+        }
+        ReleaseDC(nullptr, screen);
+
+        if (ok && OpenClipboard(m_hwnd))
+        {
+            EmptyClipboard();
+            if (SetClipboardData(CF_BITMAP, bitmap))
+            {
+                bitmap = nullptr; // the clipboard owns it now
+            }
+            CloseClipboard();
+        }
+        if (bitmap)
+        {
+            DeleteObject(bitmap);
+        }
+        MessageBeep(ok ? MB_OK : MB_ICONWARNING);
     }
 
     void Overlay::KeepTopmost()
@@ -308,6 +358,8 @@ namespace dd
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
+        AppendMenuW(menu, MF_STRING, kMenuScreenshot, L"Copy screenshot to clipboard");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit  (Ctrl+Alt+Q)");
         POINT pt{};
         GetCursorPos(&pt);
@@ -319,6 +371,11 @@ namespace dd
         if (cmd == kMenuExit)
         {
             m_quit = true;
+        }
+        else if (cmd == kMenuScreenshot)
+        {
+            // Wait for the menu to fade out and a couple of fresh frames first.
+            m_screenshotAt = GetTickCount64() + 300;
         }
         else if (cmd != 0)
         {
@@ -380,7 +437,7 @@ namespace dd
         case WM_CONTEXTMENU:
             // A full-screen overlay that takes clicks covers the taskbar, so the
             // tray icon can't be reached: offer the same menu on a right-click.
-            if (!m_options.clickThrough && !m_options.clickQuits && m_options.trayIcon)
+            if (!m_options.clickThrough && m_options.trayIcon)
             {
                 ShowTrayMenu();
             }
@@ -389,7 +446,8 @@ namespace dd
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN:
-            if (!m_options.clickThrough && m_options.clickQuits)
+            // With a menu, the right button opens it instead of quitting.
+            if (!m_options.clickThrough && m_options.clickQuits && !(msg == WM_RBUTTONDOWN && m_options.trayIcon))
             {
                 m_quit = true;
             }
