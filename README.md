@@ -1,3 +1,13 @@
+Many, many years ago, I created an application that would find the
+top level windows, capture them, then animate them collapsing like buildings being demolished.
+
+This is that project redone in AI.  Along with a couple of other toys - SWAT team jumping around windows, and 
+army vehicles destroying windows.
+
+(Yes I am from the screen-saver era).
+
+![Made by AI](docs/made-by-ai.png)
+
 # Desktop Toys
 
 Three animated Windows desktop toys in one Visual Studio solution (C++17, Direct2D on a
